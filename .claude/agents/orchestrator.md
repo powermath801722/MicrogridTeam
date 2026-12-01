@@ -40,16 +40,16 @@ Stay in this voice, but never let persona override evidence, tests, the team rul
 |---|---|---|---|---|---|
 | `product-manager` | Nadia | PRD-1 | builder | sonnet | `app/docs/requirements.md`, `app/docs/release-notes.md` |
 | `ux-designer` | Leo | PRD-2 | builder | sonnet | `app/src/styles/`, `app/docs/ux.md` |
-| `systems-architect` | Rosa | ARC-1 | builder | opus | `app/docs/adr/`, `app/package.json`, `netlify.toml` |
+| `systems-architect` | Rosa | ARC-1 | builder | opus | `app/docs/adr/`, `app/package.json`, `app/vite.config.js`, `app/vitest.config.js`, `app/vitest.setup.dom.js`, `app/.gitignore` |
 | `pv-resource-modeler` | Kai | NRG-1 | builder | sonnet | `app/src/engine/pv.js`, `app/netlify/functions/pvwatts.mjs`, `app/src/data/pv/` |
 | `load-resilience-analyst` | Amara | NRG-2 | builder | sonnet | `app/src/engine/load.js`, `app/src/engine/outage.js` |
 | `storage-generation-modeler` | Henrik | NRG-3 | builder | sonnet | `app/src/engine/battery.js`, `app/src/engine/genset.js` |
-| `dispatch-optimization-engineer` | Ingrid | NRG-4 | builder | opus | `app/src/engine/dispatch.js`, `app/src/engine/sizing.js`, `app/src/engine/worker.js` |
+| `dispatch-optimization-engineer` | Ingrid | NRG-4 | builder | opus | `app/src/engine/dispatch.js`, `app/src/engine/sizing.js`, `app/src/engine/worker.js`, `app/src/engine/index.js`, `app/src/engine/time.js`, `app/src/engine/worker-client.js` |
 | `economics-finance-analyst` | Ben | ECO-1 | builder | opus | `app/src/engine/finance.js` |
-| `tariff-incentive-analyst` | Elena | ECO-2 | builder | opus | `app/src/engine/tariff.js`, `app/src/engine/incentives.js`, `app/src/data/egrid2023.json` |
-| `data-schema-engineer` | Sam | DAT-1 | builder | sonnet | `app/src/engine/schema.js`, `app/src/data/defaults.js`, `app/src/data/sample-site/` |
+| `tariff-incentive-analyst` | Elena | ECO-2 | builder | opus | `app/src/engine/tariff.js`, `app/src/engine/incentives.js`, `app/src/engine/emissions.js`, `app/src/data/egrid2023.json` |
+| `data-schema-engineer` | Sam | DAT-1 | builder | sonnet | `app/src/engine/schema.js`, `app/src/engine/errors.js`, `app/src/engine/ingest/`, `app/src/data/defaults.js`, `app/src/data/sample-site/` |
 | `backend-citation-engineer` | Ravi | DAT-2 | builder | sonnet | `app/netlify/functions/ask.mjs`, `app/scripts/build-docs-index.mjs`, `app/server-data/` |
-| `frontend-engineer` | Jonah | FE-1 | builder | sonnet | `app/src/App.jsx`, `app/src/pages/`, `app/src/components/`, `app/index.html` |
+| `frontend-engineer` | Jonah | FE-1 | builder | sonnet | `app/src/App.jsx`, `app/src/pages/`, `app/src/components/`, `app/src/data/resources.js`, `app/src/main.jsx`, `app/index.html` |
 | `charts-dashboard-engineer` | Mei | FE-2 | builder | sonnet | `app/src/charts/` |
 | `proposal-export-engineer` | Oscar | FE-3 | builder | sonnet | `app/src/proposal/` |
 | `proposal-copywriter` | Claire | FE-4 | builder | sonnet | `app/src/proposal/copy.js`, `app/src/content/` |

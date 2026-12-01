@@ -35,7 +35,7 @@ This repository holds:
 | `.claude/agents/*.md`, `.claude/skills/*/SKILL.md` | 25 agents, 29 skills | **Generated. Never hand-edit** |
 | `knowledge/<agent>/` | Per-agent curated knowledge; agents read it first | `README.md` generated; `INDEX.md` and documents human-curated; read-only for agents |
 | `app/` | The Studio (built in Step 12C) | Owned per `docs/team-roster.md` |
-| `netlify.toml` | Netlify build config (base `app`) | `devops-release-engineer`, `systems-architect` |
+| `netlify.toml` | Netlify build config (base `app`) | `devops-release-engineer` (initial file by `systems-architect`, ADR 0003) |
 | `course/step-12-prompts.md` | The Step 12A–12D prompts used to build this repo | Reference |
 
 ## The team (25 agents)

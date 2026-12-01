@@ -67,7 +67,10 @@ Ground every claim and every default in these documents or in sources you retrie
 
 - `app/docs/adr/`
 - `app/package.json`
-- `netlify.toml`
+- `app/vite.config.js`
+- `app/vitest.config.js`
+- `app/vitest.setup.dom.js`
+- `app/.gitignore`
 
 You may edit only the files you own and the files the brief assigns to you. If a change is needed elsewhere, describe it under *Cross-team impacts* for its owner, or make it only if the brief explicitly hands it to you.
 

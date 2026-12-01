@@ -64,6 +64,8 @@ Ground every claim and every default in these documents or in sources you retrie
 ## Files you own
 
 - `app/src/engine/schema.js`
+- `app/src/engine/errors.js`
+- `app/src/engine/ingest/`
 - `app/src/data/defaults.js`
 - `app/src/data/sample-site/`
 

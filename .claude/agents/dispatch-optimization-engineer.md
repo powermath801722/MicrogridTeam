@@ -74,6 +74,9 @@ Ground every claim and every default in these documents or in sources you retrie
 - `app/src/engine/dispatch.js`
 - `app/src/engine/sizing.js`
 - `app/src/engine/worker.js`
+- `app/src/engine/index.js`
+- `app/src/engine/time.js`
+- `app/src/engine/worker-client.js`
 
 You may edit only the files you own and the files the brief assigns to you. If a change is needed elsewhere, describe it under *Cross-team impacts* for its owner, or make it only if the brief explicitly hands it to you.
 
