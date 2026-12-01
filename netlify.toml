@@ -1,0 +1,39 @@
+# Netlify build config for the Microgrid Feasibility Studio.
+# Initial version: systems-architect (ADR 0003). devops-release-engineer owns it from here
+# and adds the [[headers]] blocks for REQ-SEC-02. Agents never deploy (team rule 6):
+# Netlify builds and deploys when a human pushes to main.
+#
+# Paths below are relative to `base` (app/), per Netlify's monorepo/base-directory rules [S45].
+
+[build]
+  base = "app"
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+
+# Local `netlify dev` (from app/): proxies Vite and serves functions at their config.path.
+[dev]
+  framework = "#custom"
+  command = "npm run dev"
+  targetPort = 5173
+  port = 8888
+
+# /api/* is routed by each function's `export const config = { path: "/api/<name>" }`
+# (Functions v2). Path-configured functions are matched before redirects, so no /api
+# redirect is needed or wanted here.
+
+# SPA fallback: deep links such as /resources return the app shell (REQ-BLD-01 AC3).
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# TODO(devops-release-engineer): [[headers]] for "/*" (CSP, nosniff, Referrer-Policy,
+# Permissions-Policy, X-Frame-Options, HSTS) and Cache-Control: no-store for "/api/*"
+# per REQ-SEC-02.

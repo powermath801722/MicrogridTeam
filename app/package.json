@@ -1,0 +1,38 @@
+{
+  "name": "microgrid-feasibility-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Microgrid Feasibility Studio: sizes, simulates and prices solar + battery + generator microgrids and produces a cited feasibility proposal.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run build:docs-index && vite build",
+    "build:docs-index": "node -e \"const f='scripts/build-docs-index.mjs';if(require('fs').existsSync(f)){require('child_process').execFileSync(process.execPath,[f],{stdio:'inherit'})}else{console.warn('[build] '+f+' not present yet (owner: backend-citation-engineer); skipping docs index')}\"",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm test && npm run build && npm run check:secrets && npm run check:headers",
+    "check:secrets": "node -e \"const f='scripts/scan-secrets.mjs';if(!require('fs').existsSync(f)){console.error('[check] MISSING app/'+f+' (owner: devops-release-engineer). The secret scan cannot be skipped.');process.exit(1)}\" && node scripts/scan-secrets.mjs",
+    "check:headers": "node -e \"const f='scripts/check-headers.mjs';if(!require('fs').existsSync(f)){console.error('[check] MISSING app/'+f+' (owner: devops-release-engineer). The header check cannot be skipped.');process.exit(1)}\" && node scripts/check-headers.mjs"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-router-dom": "7.18.7"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.13",
+    "@vitejs/plugin-react": "5.2.0",
+    "axe-core": "4.14.1",
+    "jsdom": "27.4.0",
+    "smol-toml": "1.9.1",
+    "vite": "7.3.8",
+    "vitest": "5.1.2"
+  }
+}

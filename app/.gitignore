@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.netlify/
+# Secrets never committed (REQ-SEC-01). Keep a key-free .env.example if needed.
+.env
+.env.*
+!.env.example
+coverage/
