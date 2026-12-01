@@ -7,6 +7,6 @@ This is Step 12 of the "Build a team of synthetic employees with Claude Code" co
 | Step | What | Where | Status |
 |---|---|---|---|
 | 12A | Deep research corpus (10 topics, 56 sources, trade-off matrices, sample site) | [`docs/`](docs/README.md) | ✅ |
-| 12B | Software-engineering agent team | `.claude/agents/`, `.claude/skills/`, `knowledge/`, `CLAUDE.md` | ⏳ |
+| 12B | Software-engineering agent team: 25 agents, 29 skills, generated from one spec + validator | [`CLAUDE.md`](CLAUDE.md), [`docs/team-roster.md`](docs/team-roster.md), [`docs/agent-brains.md`](docs/agent-brains.md) | ✅ |
 | 12C | Version 1 of the app, Netlify-ready | `app/` | ⏳ |
 | 12D | v1 → v2 hardening round | — | ⏳ |
