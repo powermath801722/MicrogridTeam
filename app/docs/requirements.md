@@ -1,6 +1,6 @@
 # Microgrid Feasibility Studio: v1 requirements
 
-**Owner:** `product-manager` (Nadia, PRD-1). **Status:** draft for orchestrator review, written 2026-12-01. **Scope:** version 1, one shippable round, in `app/` (React + Vite static SPA, Node 22, Netlify Functions).
+**Owner:** `product-manager` (Nadia, PRD-1). **Status:** v1 requirements, revised in the wave-4 fix round (2026-12-02; REQ-ENG-16/17, REQ-ECO-09, REQ-DAT-05, REQ-PRO-06, REQ-ASK-06, REQ-SEC-06 added; decisions D1-D4 in section 4). **Scope:** version 1, one shippable round, in `app/` (React + Vite static SPA, Node 22, Netlify Functions).
 
 Module paths are relative to `app/` (for example `src/engine/outage.js`; `netlify.toml` is at the repository root). Every requirement has a statement, Given/When/Then acceptance criteria, a priority, a source, and a module with its owner. IDs are `REQ-<SERIES>-<nn>` so that later agents can cite them. Sources are `[S##]` from `docs/sources.md` with H/M/V status (H primary and checked; M secondary or recalled, confirm numbers before quoting; V unverified). `docs/` and `knowledge/` are read-only inputs.
 
@@ -22,14 +22,14 @@ Who it is for: (1) a facilities/energy manager at a critical facility (clinic, s
 
 | Series | Area | IDs |
 |---|---|---|
-| ENG | (a) Engine | REQ-ENG-01 to REQ-ENG-15 (15) |
-| ECO | (b) Economics | REQ-ECO-01 to REQ-ECO-08 (8) |
-| DAT | (c) Site data, upload, samples | REQ-DAT-01 to REQ-DAT-04 (4) |
+| ENG | (a) Engine | REQ-ENG-01 to REQ-ENG-17 (17) |
+| ECO | (b) Economics | REQ-ECO-01 to REQ-ECO-09 (9) |
+| DAT | (c) Site data, upload, samples | REQ-DAT-01 to REQ-DAT-05 (5) |
 | DASH | (d) Dashboard | REQ-DASH-01 to REQ-DASH-04 (4) |
-| PRO | (e) Proposal and pricing | REQ-PRO-01 to REQ-PRO-05 (5) |
-| ASK | (f) Cited Q&A | REQ-ASK-01 to REQ-ASK-05 (5) |
+| PRO | (e) Proposal and pricing | REQ-PRO-01 to REQ-PRO-06 (6) |
+| ASK | (f) Cited Q&A | REQ-ASK-01 to REQ-ASK-06 (6) |
 | RES | (g) Resources | REQ-RES-01 to REQ-RES-01 (1) |
-| SEC | (h) Security and privacy | REQ-SEC-01 to REQ-SEC-05 (5) |
+| SEC | (h) Security and privacy | REQ-SEC-01 to REQ-SEC-06 (6) |
 | BLD | (i) Build and test | REQ-BLD-01 to REQ-BLD-04 (4) |
 | NEG | Negative requirements (top 12 failure modes) | REQ-NEG-01 to REQ-NEG-12 (12) |
 
@@ -116,7 +116,7 @@ Capacity at year y = 1 − calendar fade (default 1.5 %/yr) × y − cycle fade 
 
 **Priority:** must · **Version:** v1 · **Owner:** storage-generation-modeler · **Module:** `src/engine/genset.js` · **Source:** [S21 M], [S56 H]; docs/05 §5.1, 5.5
 
-Fuel use is F = F0 × rated_kW + F1 × P_gen (diesel defaults F0 0.0066 gal/h/kW, F1 0.068 gal/kWh; natural-gas defaults per docs/05). Output P_gen ∈ {0} ∪ [min_ratio × rated, rated] with min_ratio default 0.30. Tank size (gal) is required; fuel inventory is tracked hourly and the genset stops when the tank is empty. A spinning-reserve headroom default of 10 % of load is applied in islanded hours.
+Fuel use is F = F0 × rated_kW + F1 × P_gen (diesel defaults F0 0.0066 gal/h/kW, F1 0.068 gal/kWh; natural-gas defaults per docs/05). Output P_gen ∈ {0} ∪ [min_ratio × rated, rated] with min_ratio default 0.30. Tank size (gal) is required; fuel inventory is tracked hourly and the genset stops when the tank is empty. A spinning-reserve headroom (10 % of load) is **not** enforced in v1 and is deferred to V2-15 (finding D-07; the 10 % was never sourced to a standard); the proposal and the dashboard state that no spinning reserve is modelled in islanded hours.
 
 **Acceptance criteria**
 
@@ -124,6 +124,7 @@ Fuel use is F = F0 × rated_kW + F1 × P_gen (diesel defaults F0 0.0066 gal/h/kW
 2. Given any run, then no hour has 0 < P_gen < 0.30 × rated.
 3. Given a tank of N gal and a long outage, then cumulative fuel never exceeds N and the genset output is 0 after depletion.
 4. Given a genset with no tank size, then validation fails.
+5. Given any result, then the genset notes state 'spinning reserve not modelled' (see V2-15).
 
 #### REQ-ENG-08: Generator: emergency-only default
 
@@ -224,6 +225,31 @@ Every default and assumption is stored as {value, unit, source} with source = "S
 
 1. Given src/data/defaults.js, then a test fails if any entry lacks value, unit or a source matching /^(S\d\d|user|quote)$/.
 2. Given a Result, then provenance[] lists every assumption used with its source.
+
+#### REQ-ENG-16: Never remove an existing emergency genset (decision D1)
+
+**Priority:** must · **Version:** v1 · **Owner:** dispatch-optimization-engineer, proposal-copywriter · **Module:** `src/engine/sizing.js, src/engine/index.js, src/proposal/copy.js` · **Source:** [S35 H] (emergency standby role), docs/05 §5.2; Grace F-01 (life safety, tier 1)
+
+If the Site has an existing genset (site.existing_genset), the sizing search and every returned candidate keep it; 'none' is never offered as a genset option. A user-entered Design that omits it is allowed only with a result warning (GENSET_REMOVED) and proposal text that removal of an existing emergency generator requires confirmation by a licensed PE and the AHJ (a legally required standby system may be involved). The studio never recommends removal.
+
+**Acceptance criteria**
+
+1. Given a Site with an existing genset, when the sizing search runs, then every candidate (top 5 and Pareto) includes a genset and none has genset 'none'.
+2. Given a user Design with genset removed on such a Site, then the Result carries warning GENSET_REMOVED (severity warn) and the proposal prints the PE/AHJ confirmation sentence.
+3. Given a Site with no existing genset, then 'none' remains a candidate option (no regression).
+
+#### REQ-ENG-17: N-1 survival disclosure when survival depends on a genset (decision D4)
+
+**Priority:** must · **Version:** v1 · **Owner:** load-resilience-analyst, dispatch-optimization-engineer, proposal-copywriter, charts-dashboard-engineer · **Module:** `src/engine/outage.js, src/engine/index.js, src/proposal/copy.js` · **Source:** [S36 H], [S37 H]; docs/03 §3.5; Ruth F-2
+
+The Result carries outage.fraction_survived_without_genset (the same outage simulation re-run with the genset null) and outage.genset_dependent (true when the resilience goal passes only with the genset). Whenever genset_dependent is true, the dashboard and proposal state the survival figure and the N-1 figure side by side, and that a genset failure to start or run is not modelled (single point of failure).
+
+**Acceptance criteria**
+
+1. Given a design that passes its goal only with the genset, then genset_dependent = true and fraction_survived_without_genset < the goal fraction.
+2. Given a design that passes without the genset, then genset_dependent = false and the N-1 sentence is absent.
+3. Given genset_dependent = true, then the proposal sentence cites outage.fraction_survived_without_genset and its number equals the Result field (copy.js unit test).
+4. Given no genset in the design, then fraction_survived_without_genset equals the main survival fraction.
 
 ### (b) Economics
 
@@ -333,6 +359,19 @@ No text in the app, the proposal or the Q&A answers states 'carbon neutral', 'ze
 2. Given the avoided-emissions number, then its adjacent label names the non-baseload method.
 3. Given the Q&A system prompt, then it forbids these claims.
 
+#### REQ-ECO-09: Owner tax status and elective pay
+
+**Priority:** must · **Version:** v1 · **Owner:** frontend-engineer, tariff-incentive-analyst, proposal-copywriter · **Module:** `src/pages/, src/engine/incentives.js, src/engine/finance.js, src/proposal/copy.js` · **Source:** [S26 H], [S27 H], [S30 M]; docs/07 §7.3–7.4; Ruth F-4
+
+The questionnaire has an owner tax-status input (taxable, or tax-exempt/government with a stated rate of 0) that feeds assumptions. For a taxable owner, ITC and MACRS apply as in REQ-ECO-03/05. For a tax-exempt owner, MACRS tax shields are 0 and the proposal states that the ITC may be claimed only through elective pay (IRC section 6417, IRS pre-filing registration) and must be confirmed by a tax advisor. The ITC is never silently applied as a tax offset to a tax-exempt owner. Domestic-content rules for elective-pay projects of 1 MWac or more are an open item (section 4, D3): the engine warns (ITC_ELECTIVE_PAY_DC_VERIFY) until the IRS elective-pay FAQ is verified.
+
+**Acceptance criteria**
+
+1. Given tax-exempt status, then depreciation tax shield = 0 in every year and the proposal prints the elective-pay sentence.
+2. Given taxable status, then results equal the REQ-ECO-05 reference cases (no regression).
+3. Given a tax-exempt owner and a system of 1 MWac or more, then warning ITC_ELECTIVE_PAY_DC_VERIFY is present.
+4. Given the form, then tax status is a labelled input with a default shown and a source.
+
 ### (c) Site data, upload, samples
 
 #### REQ-DAT-01: Site questionnaire
@@ -352,7 +391,7 @@ A multi-step form collects: site name; location (lat/lon) and eGRID subregion; b
 
 **Priority:** must · **Version:** v1 · **Owner:** frontend-engineer, load-resilience-analyst · **Module:** `src/pages/, src/engine/load.js, src/engine/worker.js` · **Source:** [S45 H]; docs/10 §10.7; docs/03 §3.1; docs/README synthesis matrix (CSV may contain site data)
 
-The user can upload an hourly interval CSV (columns timestamp_lst, site_kw and optional critical_kw; header names matched case-insensitively). It is read with FileReader and parsed in a Web Worker; the file contents are never sent anywhere. Max file size 10 MB. Validation reports the first failing row number; NaN, negative, non-numeric and gap values are hard failures, never silently coerced. Sub-hourly (15-min) input is averaged to hourly (should).
+The user can upload an hourly interval CSV (columns timestamp_lst, site_kw and optional critical_kw; header names matched case-insensitively). It is read with FileReader and parsed in a Web Worker; the file contents are never sent anywhere. Max file size 10 MB. Validation reports the first failing row number; NaN, negative, non-numeric and gap values are hard failures, never silently coerced. Sub-hourly (15-min) input is averaged to hourly (should). The single parser and its strict mode are specified in REQ-DAT-05.
 
 **Acceptance criteria**
 
@@ -386,6 +425,20 @@ Studies may be saved to localStorage/IndexedDB in the user's browser and exporte
 1. Given a saved study, when the page reloads, then it can be restored.
 2. Given 'clear all data', then storage keys for the app are empty.
 3. Given storage is unavailable (private mode), then the app still works and shows a notice.
+
+#### REQ-DAT-05: One CSV parser, strict gap mode (decision D2)
+
+**Priority:** must · **Version:** v1 · **Owner:** data-schema-engineer, frontend-engineer, load-resilience-analyst · **Module:** `src/engine/ingest/, src/engine/worker.js, src/engine/load.js` · **Source:** [S45 H]; docs/03 §3.1; Zed F4, Hana D-05
+
+The UI upload path (worker parse_csv) uses exactly one parser, ingest/parseIntervalCsv, followed by toSiteLoad. It runs in strict mode (max_gap_fraction 0): any gap, NaN, negative or non-numeric value is a hard failure naming the first failing row, as REQ-DAT-02 requires. It handles 15-minute averaging, kWh vs kW columns, DST (local standard time) and spreadsheet-formula neutralisation of echoed cells. A critical load above site load raises the CRITICAL_CLIPPED warning and is clipped (REQ-ENG-04 AC3).
+
+**Acceptance criteria**
+
+1. Given the repository, then only one CSV parsing implementation is reachable from the worker (static check; no second parser in load.js).
+2. Given a CSV with one missing hour, then the upload fails with a row-numbered error and no study runs.
+3. Given a 15-minute CSV, then values are averaged to 8,760 hourly kW.
+4. Given a cell beginning with =, +, - or @, then it is neutralised wherever it is echoed in an error or UI message.
+5. Given critical_kw > site_kw in any hour, then CRITICAL_CLIPPED is in the warnings.
 
 ### (d) Dashboard
 
@@ -502,6 +555,19 @@ The proposal prints, on the cover/summary and in the footer of every printed pag
 2. Given Playwright page.pdf() on the sample proposal, then a PDF is produced with ≥ 1 page and its text contains the disclaimer and project name.
 3. Given export, then no network request is made.
 
+#### REQ-PRO-06: Engine warnings rendered in the proposal
+
+**Priority:** must · **Version:** v1 · **Owner:** proposal-copywriter, proposal-export-engineer · **Module:** `src/proposal/copy.js, src/proposal/Proposal.jsx, src/proposal/print.css` · **Source:** docs/07 header; docs/09 §9.3; Ruth F-1
+
+The proposal has a 'Warnings and caveats' section that lists every engine warning with severity warn or higher, with its text, placed next to the claim it qualifies or in this section. When BESS_PACK_PRICE or DEGRADATION_OFF is present, the cover carries a visible stamp ('contains unresolved warnings') so a proposal with a known-bad input cannot be mistaken for a clean one. Only codes relevant to the design's flags are shown in the codes section (codeItemsFor(flags)).
+
+**Acceptance criteria**
+
+1. Given a Result with N warnings of severity warn, then the proposal HTML contains N warning entries and none is dropped (REQ-DASH-01 AC4 parity).
+2. Given BESS_PACK_PRICE or DEGRADATION_OFF, then the cover stamp text is present and prints.
+3. Given a Result with no warnings, then no stamp and the section says none.
+4. Given the print output, then the warnings section is included.
+
 ### (f) Cited Q&A
 
 #### REQ-ASK-01: Cited Q&A function
@@ -566,6 +632,21 @@ The Q&A page has a question box with a character counter, a submit button, loadi
 1. Given a mocked successful response, then answer and citations render and are keyboard/screen-reader accessible (aria-live for the result).
 2. Given a network failure, then a retry-able error is shown.
 3. Given the page, then the disclaimer text is present.
+
+#### REQ-ASK-06: Answer-text verification (Zed F2)
+
+**Priority:** must · **Version:** v1 · **Owner:** backend-citation-engineer · **Module:** `netlify/functions/ask.mjs, src/content/banned.js` · **Source:** [S46 H]; docs/10 §10.4; REQ-ASK-02
+
+Verifying quotes (REQ-ASK-02) is not enough when the answer prose is model-written. The function must: require each accepted quote to be at least 40 characters and at least 5 word tokens and reject mostly-markup quotes; strip any [S##] reference from the answer that is not present in a verified quote; strip URLs; reject or redact answer text matching the banned-phrase list (src/content/banned.js); refuse if the answer contains a key or the access-code value; and label the answer 'summary: rely on the quotes'.
+
+**Acceptance criteria**
+
+1. Given a quote of 39 characters, or 4 word tokens, or mostly markup/table pipes, then it is rejected and, if no citation remains, the refusal is returned.
+2. Given an answer citing [S99] with no verified quote containing S99, then the token is stripped.
+3. Given an answer containing a URL, then the URL is removed.
+4. Given an answer containing 'carbon neutral' (or any banned phrase), then it is not returned.
+5. Given an answer containing the API key or ACCESS_CODE value, then refused.
+6. Given a verified answer, then the response carries the 'summary: rely on the quotes' label and the UI renders it.
 
 ### (g) Resources
 
@@ -644,6 +725,18 @@ Dependencies are pinned in package-lock.json; `npm audit --omit=dev` shows no hi
 
 1. Given release, then npm audit (production) high/critical count is 0 or each is documented in docs/security.md.
 
+#### REQ-SEC-06: Q&A privacy notice (Viktor F-1)
+
+**Priority:** must · **Version:** v1 · **Owner:** frontend-engineer, proposal-copywriter · **Module:** `src/pages/Ask.jsx, src/content/ui.js (ASK_COPY.privacy)` · **Source:** [S45 H]; docs/10 §10.1; REQ-SEC-04
+
+The Q&A page shows, directly under the disclaimer and before the question box, a privacy notice (ASK_COPY.privacy): the question text is sent to our server function and on to Anthropic's API; do not enter site data, load data, names or personal information; site and study data never leave the browser.
+
+**Acceptance criteria**
+
+1. Given the Q&A page, then the ASK_COPY.privacy text is rendered under the disclaimer.
+2. Given a render without the notice, then the component test fails.
+3. Given the notice, then it names the third-party recipient (Anthropic) and the no-personal-data instruction.
+
 ### (i) Build and test
 
 #### REQ-BLD-01: Netlify configuration
@@ -662,7 +755,7 @@ A netlify.toml with base = app, command = npm run build, publish = dist, functio
 
 **Priority:** must · **Version:** v1 · **Owner:** qa-test-engineer, devops-release-engineer · **Module:** `app/tests/, app/package.json, app/scripts/` · **Source:** docs/10 §10.5
 
-`npm test` (Node built-in runner) covers: engine unit, property and golden tests; finance and ITC gating tests; function tests with mocked fetch (no keys, no spend); bundle secret scan; header check; Resources completeness; requirements trace check. A Playwright UI smoke test is a should. `npm run build` builds docs index, then Vite.
+`npm test` (Vitest) covers: engine unit, property and golden tests; finance and ITC gating tests; function tests with mocked fetch (no keys, no spend); bundle secret scan; header check; Resources completeness; requirements trace check. A Playwright UI smoke test is a should. `npm run build` builds docs index, then Vite.
 
 **Acceptance criteria**
 
@@ -699,18 +792,18 @@ Taken from `docs/README.md` (cross-cutting list). Each is a *shall not* with a t
 
 | ID | Failure mode | Source | The app shall not | Satisfied by |
 |---|---|---|---|---|
-| REQ-NEG-01 | Islanded PV with no grid-forming source | docs/README #1; docs/01 | The engine must not serve load from PV in islanded hours when no battery or genset can form the grid. | REQ-ENG-09 |
-| REQ-NEG-02 | Peak shaving or outage results from monthly-bill 'flat' load | docs/README #2; docs/02, 03 | The app must not run peak-shaving or outage analysis on a flat or monthly-derived load; v1 accepts only hourly (8,760-row) profiles and rejects monthly-only input (L3/L4 screening shapes are v2). | REQ-ENG-04, REQ-DAT-02 |
-| REQ-NEG-03 | Time-zone / DST misalignment of PV and load | docs/README #3; docs/02 | The engine must not mix DST clock time with local standard time; all series are aligned to local standard time. | REQ-ENG-01 |
-| REQ-NEG-04 | Outage simulation starting at 100 % SOC | docs/README #4; docs/03, 06 | No outage case may initialise SOC or fuel to full; it must use the grid-run state at the start hour. | REQ-ENG-11 |
-| REQ-NEG-05 | Unlimited genset fuel or below-minimum-load operation | docs/README #5; docs/05 | No hour may run the genset below 30 % of rated, or after the tank is empty; the tank size is a required input. | REQ-ENG-07 |
-| REQ-NEG-06 | Emergency-permitted genset dispatched for economics | docs/README #6; docs/05 | The genset must not run for peak shaving or arbitrage unless the permit flag is set and the warning shown. | REQ-ENG-08 |
-| REQ-NEG-07 | Nameplate vs usable kWh; RTE double-counting | docs/README #7; docs/04 | Usable and nameplate kWh must both be given, usable ≤ nameplate, and RTE must be applied exactly once. | REQ-ENG-05 |
-| REQ-NEG-08 | No degradation or replacements over 25 years | docs/README #8; docs/04, 07 | Default runs must include PV and battery degradation and inverter/battery replacements; disabling shows a warning. | REQ-ENG-02, REQ-ENG-06, REQ-ECO-01 |
-| REQ-NEG-09 | Solar ITC after the OBBBA deadlines, or without FEOC | docs/README #9; docs/07 | The app must not apply any ITC without BOC and PIS dates, nor solar ITC when BOC is after 2026-07-04 and PIS after 2027-12-31, nor any ITC with BOC ≥ 2026 without the FEOC attestation. | REQ-ECO-03, REQ-ECO-04 |
-| REQ-NEG-10 | Pack $/kWh used as installed cost | docs/README #10; docs/04, 07 | The app must not use pack prices as installed cost; a BESS price below $200/kWh installed triggers a guard warning. | REQ-ECO-01 |
-| REQ-NEG-11 | Average emission factors presented as avoided emissions; 'carbon neutral' claims | docs/README #11; docs/09 | The app must not label an average factor as avoided emissions, and must not state 'carbon neutral' or 'zero emissions'. | REQ-ECO-07, REQ-ECO-08, REQ-PRO-04 |
-| REQ-NEG-12 | Hallucinated Q&A citations; API keys in the bundle | docs/README #12; docs/10 | The Q&A must not return a citation whose quote is not verbatim in the cited chunk, and no key or server-only index may appear in dist/. | REQ-ASK-02, REQ-ASK-03, REQ-SEC-01 |
+|  REQ-NEG-01 | Islanded PV with no grid-forming source | `golden.test.mjs`, `requirements.test.mjs` (ISLAND_NO_GRID_FORMING) — PASS | The engine must not serve load from PV in islanded hours when no battery or genset can form the grid. | REQ-ENG-09  |
+|  REQ-NEG-02 | Peak shaving or outage results from monthly-bill 'flat' load | `requirements.test.mjs` (L3 rejected) — PASS | The app must not run peak-shaving or outage analysis on a flat or monthly-derived load; v1 accepts only hourly (8,760-row) profiles and rejects monthly-only input (L3/L4 screening shapes are v2). | REQ-ENG-04, REQ-DAT-02  |
+|  REQ-NEG-03 | Time-zone / DST misalignment of PV and load | `reference.test.mjs` (zero at midnight, centroid 11–14 LST) — PASS | The engine must not mix DST clock time with local standard time; all series are aligned to local standard time. | REQ-ENG-01  |
+|  REQ-NEG-04 | Outage simulation starting at 100 % SOC | `golden.test.mjs` (#5) — PASS | No outage case may initialise SOC or fuel to full; it must use the grid-run state at the start hour. | REQ-ENG-11  |
+|  REQ-NEG-05 | Unlimited genset fuel or below-minimum-load operation | `golden.test.mjs` (#4), `property` — PASS | No hour may run the genset below 30 % of rated, or after the tank is empty; the tank size is a required input. | REQ-ENG-07  |
+|  REQ-NEG-06 | Emergency-permitted genset dispatched for economics | `property`, `requirements.test.mjs` — PASS | The genset must not run for peak shaving or arbitrage unless the permit flag is set and the warning shown. | REQ-ENG-08  |
+|  REQ-NEG-07 | Nameplate vs usable kWh; RTE double-counting | `reference.test.mjs`, `requirements.test.mjs` — PASS | Usable and nameplate kWh must both be given, usable ≤ nameplate, and RTE must be applied exactly once. | REQ-ENG-05  |
+|  REQ-NEG-08 | No degradation or replacements over 25 years | `requirements.test.mjs` — PASS | Default runs must include PV and battery degradation and inverter/battery replacements; disabling shows a warning. | REQ-ENG-02, REQ-ENG-06, REQ-ECO-01  |
+|  REQ-NEG-09 | Solar ITC after the OBBBA deadlines, or without FEOC | `golden.test.mjs` (#6), `requirements.test.mjs` — PASS | The app must not apply any ITC without BOC and PIS dates, nor solar ITC when BOC is after 2026-07-04 and PIS after 2027-12-31, nor any ITC with BOC ≥ 2026 without the FEOC attestation. | REQ-ECO-03, REQ-ECO-04  |
+|  REQ-NEG-10 | Pack $/kWh used as installed cost | `requirements.test.mjs` (BESS_PACK_PRICE) — PASS | The app must not use pack prices as installed cost; a BESS price below $200/kWh installed triggers a guard warning. | REQ-ECO-01  |
+|  REQ-NEG-11 | Average emission factors presented as avoided emissions; 'carbon neutral' claims | `pipeline.test.mjs`, `reference.test.mjs` — PASS | The app must not label an average factor as avoided emissions, and must not state 'carbon neutral' or 'zero emissions'. | REQ-ECO-07, REQ-ECO-08, REQ-PRO-04  |
+|  REQ-NEG-12 | Hallucinated Q&A citations; API keys in the bundle | `ask.test.mjs`, `static.test.mjs` — PASS | The Q&A must not return a citation whose quote is not verbatim in the cited chunk, and no key or server-only index may appear in dist/. | REQ-ASK-02, REQ-ASK-03, REQ-SEC-01  |
 
 Acceptance for every NEG item: Given a fixture built to trigger the failure mode, when the study or build runs, then the app blocks, corrects or flags it as described, and the dedicated test fails if the guard is removed (mutation check by QA).
 
@@ -732,6 +825,26 @@ Acceptance for every NEG item: Given a fixture built to trigger the failure mode
 - **Live PVWatts vs "no site data sent to a server":** lat/lon go to the function when the user opts in. Resolution: live PVWatts is *should*, off by default, with a consent text (REQ-ENG-03, REQ-SEC-04). Orchestrator to confirm.
 - **docs/07 §7.4 pseudocode vs prose:** the pseudocode gates storage ITC by FEOC for BOC ≥ 2026 but has no storage-specific FEOC threshold test beyond the attestation; v1 uses the attestation flag only and prints the thresholds (REQ-ECO-04). Tax analyst to confirm.
 - **Course guide link:** `https://claude.ai/artifact/NTCut33EUofio3qY7ZNCXQ` is an artifact link; its visibility to anonymous visitors is outside our control. The Resources page links it as specified.
+
+**Decisions recorded in the wave-4 fix round (orchestrator, 2026-12-02)**
+
+| ID | Decision | Tier | Requirement |
+|---|---|---|---|
+| D1 | Sizing never drops an existing emergency genset; a user design that removes it gets a warning and needs PE/AHJ confirmation (Grace F-01). | 1 life safety | REQ-ENG-16 |
+| D2 | One CSV parser (ingest/parseIntervalCsv) wired into worker parse_csv in strict gap mode; CRITICAL_CLIPPED carried into ingest. | 2 engineering | REQ-DAT-05, REQ-DAT-02 |
+| D3 | Domestic-content +2 pp at the 6 % base stays per statute; the elective-pay 1 MWac domestic-content rule is implemented only after the IRS elective-pay FAQ is verified, otherwise a warning. | 3 tax | REQ-ECO-09, REQ-ECO-03 |
+| D4 | 100 % survival that depends on one genset is disclosed with the N-1 figure. | 1/2 | REQ-ENG-17 |
+
+**Open human decisions (not resolved by agents)**
+
+| ID | Decision needed | Who decides |
+|---|---|---|
+| H-1 | D3: confirm domestic-content treatment and elective-pay rules for tax-exempt owners of 1 MWac or more. | tax advisor |
+| H-2 | docs/07 states domestic content as a flat '+10 pp'; statute gives +2 pp at the 6 % base and +10 pp at the 30 % rate. The research doc is imprecise (docs/ is read-only for agents). | tax advisor; doc owner to correct docs/07 |
+| H-3 | Bayview economics messaging (Hana D-04): how the synthetic sample's weak or negative NPV is presented so it is neither alarming nor read as a recommendation. | business owner / product |
+| H-4 | Contingency capped at 30 % and installer markup default 15 % (bound 0-40 %, REQ-PRO-02, A-1) are proposed, not sourced. | business owner |
+| H-5 | HSTS includeSubDomains (REQ-SEC-02): set only if every subdomain of the deploy domain serves HTTPS. | domain owner |
+| H-6 | worker-src 'blob:' removal: the REQ-SEC-02 CSP lists worker-src 'self' blob:; Viktor's test shows 'self' alone is sufficient, which is tighter than the REQ. Remove blob: and amend REQ-SEC-02, or keep as written. | security owner (Viktor) with human sign-off |
 
 **Open issues**
 
@@ -761,78 +874,88 @@ Acceptance for every NEG item: Given a fixture built to trigger the failure mode
 | V2-12 | Server-side persistence, accounts, shared proposals (needs a new privacy review) | docs/10 |
 | V2-13 | Interconnection cost/time estimator and FERC 2222 view | [S34 H], [S44 M]; docs/08 |
 | V2-14 | Multi-year weather resilience (more than the TMY year) | docs/02 §2.5 |
+| V2-15 | Spinning-reserve headroom (10 % of load) in islanded hours, implemented consistently in outage.js and dispatch.islandedStep; needs a sourced value (finding D-07; moved out of REQ-ENG-07) | docs/05 §5.1; Hana D-07 |
+| V2-16 | Elective-pay domestic-content rule for 1 MWac or more as a computed rule (v1 warns only until the IRS FAQ is verified) | [S27 H]; D3 |
+| V2-17 | Seamless-transition (UPS-like) islanding model; v1 assumes break-before-make and states it | Grace F-06 |
 
 Moved out of v1 to keep one round: L3/L4 load generation, URDB import, Monte Carlo, Cambium, MILP cross-check, accounts/server persistence. Items marked *should* or *could* above are also dropped first if the round slips (REQ-ENG-03, REQ-DAT-04, REQ-DASH-04, REQ-SEC-05, REQ-BLD-04, the Playwright smoke test in REQ-BLD-02, and the optional PDF library in REQ-PRO-05).
 
 ## 6. Traceability table
 
-Test column is left for `qa-test-engineer` (Hana). Release gate: every *must* row needs at least one named automated test (REQ-BLD-02).
+Test column is copied from `app/docs/test-plan.md` §3 (QA-owned; that file wins if they differ). Statuses are as of wave 4 (943 pass / 7 fail: D-01 Node JSON import, D-02 missing [[headers]]; RED/PARTIAL/GAP rows must be green or accepted before release). Rows for the fix-round REQs list the tests QA must add. Release gate: every *must* row needs at least one named automated test (REQ-BLD-02).
 
-| Requirement | Module and owner | Test (QA to fill) | Source [S##] |
+| Requirement | Module and owner | Test file(s) and status (copied from `test-plan.md` §3, wave 4; QA re-pins after the fix round) | Source [S##] |
 |---|---|---|---|
-| REQ-ENG-01 Hourly year model (must) | `src/engine/dispatch.js, src/engine/load.js`: dispatch-optimization-engineer, load-resilience-analyst | | [S11 H], [S15 H] |
-| REQ-ENG-02 PV hourly model and degradation (must) | `src/engine/pv.js, src/data/pv/`: pv-resource-modeler | | [S11 H], [S13 H], [S14 H] |
-| REQ-ENG-03 Optional live PVWatts (opt-in) (should) | `netlify/functions/pvwatts.mjs`: pv-resource-modeler | | [S11 H], [S45 H] |
-| REQ-ENG-04 Load and critical load (must) | `src/engine/load.js`: load-resilience-analyst | | [S19 H], [S24 H] |
-| REQ-ENG-05 Battery model: efficiency, SOC, nameplate vs usable (must) | `src/engine/battery.js`: storage-generation-modeler | | [S38 H], [S40 H] |
-| REQ-ENG-06 Battery degradation and replacement (must) | `src/engine/battery.js`: storage-generation-modeler | | [S38 H], [S39 M], [S40 H] |
-| REQ-ENG-07 Generator model: fuel curve and minimum load (must) | `src/engine/genset.js`: storage-generation-modeler | | [S21 M], [S56 H] |
-| REQ-ENG-08 Generator: emergency-only default (must) | `src/engine/genset.js, src/engine/dispatch.js`: storage-generation-modeler, dispatch-optimization-engineer | | [S35 H], [S51 M] |
-| REQ-ENG-09 Dispatch: load-following and cycle-charging (must) | `src/engine/dispatch.js`: dispatch-optimization-engineer | | [S21 M], [S19 H] |
-| REQ-ENG-10 Demand-charge-aware peak shaving (must) | `src/engine/dispatch.js, src/engine/tariff.js`: dispatch-optimization-engineer, tariff-incentive-analyst | | [S19 H], [S20 M] |
-| REQ-ENG-11 Outage simulation at every start hour (must) | `src/engine/outage.js`: load-resilience-analyst | | [S19 H], [S36 H], [S37 H] |
-| REQ-ENG-12 Survival curves and caveats (must) | `src/engine/outage.js`: load-resilience-analyst | | [S19 H], [S36 H] |
-| REQ-ENG-13 Sizing search (must) | `src/engine/sizing.js, src/engine/worker.js`: dispatch-optimization-engineer | | [S19 H], [S20 M] |
-| REQ-ENG-14 Determinism (must) | `src/engine/ (all)`: dispatch-optimization-engineer, qa-test-engineer | | docs/10 §10.1, 10.7 (team rule 1) |
-| REQ-ENG-15 Provenance on every default (must) | `src/data/defaults.js, src/engine/schema.js`: data-schema-engineer | | docs/10 §10.3 |
-| REQ-ECO-01 Capex, O&M and replacements (must) | `src/engine/finance.js, src/data/defaults.js`: economics-finance-analyst, data-schema-engineer | | [S16 H], [S54 H], [S17 H], [S50 M] |
-| REQ-ECO-02 Tariff and bill engine (must) | `src/engine/tariff.js`: tariff-incentive-analyst | | [S25 H], [S52 H] |
-| REQ-ECO-03 ITC eligibility by technology and date (post-OBBBA) (must) | `src/engine/incentives.js`: tariff-incentive-analyst | | [S26 H], [S27 H], [S28 H], [S29 M], [S55 M] |
-| REQ-ECO-04 FEOC attestation and storage thresholds (must) | `src/engine/incentives.js, src/data/defaults.js`: tariff-incentive-analyst | | [S26 H], [S29 M] |
-| REQ-ECO-05 MACRS depreciation (must) | `src/engine/finance.js`: economics-finance-analyst | | [S30 M] |
-| REQ-ECO-06 NPV, IRR, payback, LCOE (must) | `src/engine/finance.js`: economics-finance-analyst | | [S18 M], [S22 H] |
-| REQ-ECO-07 Emissions with both methods labelled (must) | `src/engine/emissions.js, src/data/egrid2023.json`: tariff-incentive-analyst | | [S31 H], [S33 H], [S56 H], [S32 H] |
-| REQ-ECO-08 Banned emissions claims (must) | `src/engine/emissions.js, src/proposal/copy.js`: tariff-incentive-analyst, proposal-copywriter | | [S33 H] |
-| REQ-DAT-01 Site questionnaire (must) | `src/pages/, src/components/, src/engine/schema.js`: frontend-engineer, data-schema-engineer | | docs/10 §10.3 |
-| REQ-DAT-02 CSV interval-data upload stays in the browser (must) | `src/pages/, src/engine/load.js, src/engine/worker.js`: frontend-engineer, load-resilience-analyst | | [S45 H] |
-| REQ-DAT-03 Built-in sample sites (must) | `src/data/sample-site/`: data-schema-engineer | | docs/artifacts/README.md |
-| REQ-DAT-04 Persistence is local only (should) | `src/pages/`: frontend-engineer | | docs/10 §10.1 |
-| REQ-DASH-01 Results dashboard (must) | `src/pages/, src/charts/`: frontend-engineer, charts-dashboard-engineer | | docs/03 §3.1 |
-| REQ-DASH-02 Charts (must) | `src/charts/`: charts-dashboard-engineer | | docs/10 §10.2 |
-| REQ-DASH-03 Accessible data-table fallbacks (must) | `src/charts/`: charts-dashboard-engineer | | docs/10 §10.2 |
-| REQ-DASH-04 What-if re-run (should) | `src/engine/worker.js, src/pages/`: dispatch-optimization-engineer, frontend-engineer | | docs/06 §6.4 |
-| REQ-PRO-01 Branded proposal page (must) | `src/proposal/, src/proposal/copy.js`: proposal-export-engineer, proposal-copywriter | | [S08 H], [S09 H], [S10 M] |
-| REQ-PRO-02 Pricing rules: markup (must) | `src/proposal/pricing.js`: proposal-export-engineer | | user (assumption) |
-| REQ-PRO-03 Pricing rules: rounding (must) | `src/proposal/pricing.js`: proposal-export-engineer | | user (assumption) |
-| REQ-PRO-04 Disclaimer and claims language (must) | `src/proposal/copy.js, src/content/`: proposal-copywriter | | [S33 H] |
-| REQ-PRO-05 PDF export (must) | `src/proposal/print.css`: proposal-export-engineer | | docs/10 §10.2 |
-| REQ-ASK-01 Cited Q&A function (must) | `netlify/functions/ask.mjs, scripts/build-docs-index.mjs, server-data/`: backend-citation-engineer | | [S47 H], [S45 H] |
-| REQ-ASK-02 Verified quotes only (must) | `netlify/functions/ask.mjs`: backend-citation-engineer | | docs/10 §10.4 |
-| REQ-ASK-03 Refuse when unsupported (must) | `netlify/functions/ask.mjs, src/pages/`: backend-citation-engineer, frontend-engineer | | docs/10 §10.4 |
-| REQ-ASK-04 Injection hardening and abuse limits (must) | `netlify/functions/ask.mjs`: backend-citation-engineer, security-privacy-engineer | | [S46 H], [S45 H] |
-| REQ-ASK-05 Q&A page (must) | `src/pages/`: frontend-engineer | | docs/10 §10.4 |
-| REQ-RES-01 Resources page (must) | `src/pages/Resources.jsx, src/data/resources.js`: frontend-engineer, product-manager | | docs/10 §10.5 |
-| REQ-SEC-01 No secrets in dist/ (must) | `tests/security.test.mjs, vite config`: security-privacy-engineer | | [S45 H] |
-| REQ-SEC-02 Security headers (must) | `netlify.toml`: security-privacy-engineer, devops-release-engineer | | [S45 H], [S46 H] |
-| REQ-SEC-03 Input bounds (must) | `src/engine/schema.js`: data-schema-engineer, security-privacy-engineer | | docs/10 §10.7 |
-| REQ-SEC-04 No site data sent to a server in v1 (must) | `tests/security.test.mjs, src/pages/`: security-privacy-engineer, frontend-engineer | | docs/README synthesis matrix (03) |
-| REQ-SEC-05 Dependency and supply-chain hygiene (should) | `package.json, docs/security.md`: security-privacy-engineer, devops-release-engineer | | [S45 H] |
-| REQ-BLD-01 Netlify configuration (must) | `netlify.toml (repo root), app/package.json`: devops-release-engineer, systems-architect | | [S45 H] |
-| REQ-BLD-02 Automated build and test checks (must) | `app/tests/, app/package.json, app/scripts/`: qa-test-engineer, devops-release-engineer | | docs/10 §10.5 |
-| REQ-BLD-03 README with deploy steps (must) | `app/README.md`: devops-release-engineer | | [S45 H] |
-| REQ-BLD-04 Performance and bundle budget (should) | `app/tests/`: qa-test-engineer | | docs/06 §6.4 |
-| REQ-NEG-01 Islanded PV with no grid-forming source (must) | via REQ-ENG-09; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-02 Peak shaving or outage results from monthly-bill 'flat' load (must) | via REQ-ENG-04, REQ-DAT-02; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-03 Time-zone / DST misalignment of PV and load (must) | via REQ-ENG-01; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-04 Outage simulation starting at 100 % SOC (must) | via REQ-ENG-11; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-05 Unlimited genset fuel or below-minimum-load operation (must) | via REQ-ENG-07; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-06 Emergency-permitted genset dispatched for economics (must) | via REQ-ENG-08; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-07 Nameplate vs usable kWh; RTE double-counting (must) | via REQ-ENG-05; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-08 No degradation or replacements over 25 years (must) | via REQ-ENG-02, REQ-ENG-06, REQ-ECO-01; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-09 Solar ITC after the OBBBA deadlines, or without FEOC (must) | via REQ-ECO-03, REQ-ECO-04; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-10 Pack $/kWh used as installed cost (must) | via REQ-ECO-01; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-11 Average emission factors presented as avoided emissions; 'carbon neutral' claims (must) | via REQ-ECO-07, REQ-ECO-08, REQ-PRO-04; guard tests: qa-test-engineer | | docs/README failure mode list |
-| REQ-NEG-12 Hallucinated Q&A citations; API keys in the bundle (must) | via REQ-ASK-02, REQ-ASK-03, REQ-SEC-01; guard tests: qa-test-engineer | | docs/README failure mode list |
+| REQ-ENG-01 Hourly year model (must) | `src/engine/dispatch.js, src/engine/load.js`: dispatch-optimization-engineer, load-resilience-analyst | `tests/property/invariants.test.mjs`; `src/engine/time.test.js`, `load.test.js`, `dispatch.test.js` — PASS: 8,760 length, finite; solar-noon DST golden is in `pv-data.test.js` (centroid check also in crosscheck)  | [S11 H], [S15 H]; docs/02, docs/06 §6.5 |
+| REQ-ENG-02 PV hourly model and degradation (must) | `src/engine/pv.js, src/data/pv/`: pv-resource-modeler | `tests/crosscheck/reference.test.mjs`, `golden.test.mjs` (pvHourly clip), `src/engine/pv.test.js`, `src/data/pv/pv-data.test.js` — PASS: bundled profiles are synthetic (V); yields inside docs/02 bands  | [S11 H], [S13 H], [S14 H]; docs/02 §2.2–2.4 |
+| REQ-ENG-03 Optional live PVWatts (opt-in) (should) | `netlify/functions/pvwatts.mjs`: pv-resource-modeler | `tests/pipeline.test.mjs`, `tests/pvwatts.test.mjs`, `src/engine/pv.test.js` — PASS: live path mocked only  | [S11 H], [S45 H]; docs/02, docs/10 §10.2 |
+| REQ-ENG-04 Load and critical load (must) | `src/engine/load.js`: load-resilience-analyst | `tests/acceptance/requirements.test.mjs`, `src/engine/load.test.js` — PASS: AC4 (unserved kWh/hours reported) via outage tests  | [S19 H], [S24 H]; docs/03 §3.1–3.2, 3.6 |
+| REQ-ENG-05 Battery model: efficiency, SOC, nameplate vs usable (must) | `src/engine/battery.js`: storage-generation-modeler | `tests/crosscheck/reference.test.mjs` (RTE), `tests/property`, `src/engine/battery.test.js` — PASS  | [S38 H], [S40 H]; docs/04 §4.2, 4.5; docs/06 §6.5 |
+| REQ-ENG-06 Battery degradation and replacement (must) | `src/engine/battery.js`: storage-generation-modeler | `reference.test.mjs`, `requirements.test.mjs`, `battery.test.js` — PASS: replacement-year line asserted indirectly (year 13 inverter)  | [S38 H], [S39 M], [S40 H]; docs/04 §4.3; docs/07 §7.2 |
+| REQ-ENG-07 Generator model: fuel curve and minimum load (must) | `src/engine/genset.js`: storage-generation-modeler | `golden.test.mjs` (#4), `property`, `src/engine/genset.test.js` — PARTIAL: spinning reserve now v2 (V2-15; it.todo D-07 to be removed by QA)  | [S21 M], [S56 H]; docs/05 §5.1, 5.5 |
+| REQ-ENG-08 Generator: emergency-only default (must) | `src/engine/genset.js, src/engine/dispatch.js`: storage-generation-modeler, dispatch-optimization-engineer | `property`, `requirements.test.mjs`, `genset.test.js` — PASS  | [S35 H], [S51 M]; docs/05 §5.2 |
+| REQ-ENG-09 Dispatch: load-following and cycle-charging (must) | `src/engine/dispatch.js`: dispatch-optimization-engineer | `golden.test.mjs` (#3), `property`, `dispatch.test.js` — PASS  | [S21 M], [S19 H]; docs/06 §6.1–6.3; docs/01 |
+| REQ-ENG-10 Demand-charge-aware peak shaving (must) | `src/engine/dispatch.js, src/engine/tariff.js`: dispatch-optimization-engineer, tariff-incentive-analyst | `golden.test.mjs` (#2), `requirements.test.mjs` (monotone), `dispatch.test.js` — PASS: 'upper bound' text in `pipeline.test.mjs` and smoke  | [S19 H], [S20 M]; docs/06 §6.2; docs/07 §7.6 |
+| REQ-ENG-11 Outage simulation at every start hour (must) | `src/engine/outage.js`: load-resilience-analyst | `golden.test.mjs` (#5), `property`, `src/engine/outage.test.js` — PASS  | [S19 H], [S36 H], [S37 H]; docs/03 §3.3, 3.6; docs/06 §6.3 |
+| REQ-ENG-12 Survival curves and caveats (must) | `src/engine/outage.js`: load-resilience-analyst | `golden.test.mjs`, `property`, `pipeline.test.mjs` (caveat) — PASS  | [S19 H], [S36 H]; docs/03 §3.3, 3.5; docs/02 §2.5 |
+| REQ-ENG-13 Sizing search (must) | `src/engine/sizing.js, src/engine/worker.js`: dispatch-optimization-engineer | `src/engine/sizing.test.js`, `worker.test.js` — PARTIAL: 3 s browser timing not asserted in vitest (smoke reports first-run time only)  | [S19 H], [S20 M]; docs/06 §6.4, 6.6 |
+| REQ-ENG-14 Determinism (must) | `src/engine/ (all)`: dispatch-optimization-engineer, qa-test-engineer | `golden/hashes.test.mjs`, `property` (determinism), `static.test.mjs` — RED (1 test): D-01: engine not importable by plain Node 22 (JSON import attribute)  | docs/10 §10.1, 10.7 (team rule 1) |
+| REQ-ENG-15 Provenance on every default (must) | `src/data/defaults.js, src/engine/schema.js`: data-schema-engineer | `requirements.test.mjs`, `property` (provenance), `src/data/defaults.test.js` — PASS  | docs/10 §10.3; docs/sources.md |
+| REQ-ENG-16 Never remove an existing emergency genset (must) | `src/engine/sizing.js, src/engine/index.js`: dispatch-optimization-engineer | TO ADD (QA): sizing test on a Site with existing genset; GENSET_REMOVED warning test | [S35 H]; Grace F-01 |
+| REQ-ENG-17 N-1 survival disclosure (must) | `src/engine/outage.js, src/proposal/copy.js`: load-resilience-analyst, proposal-copywriter | TO ADD (QA): genset_dependent and N-1 field tests; copy.test.js sentence match | [S36 H]; Ruth F-2 |
+| REQ-ECO-01 Capex, O&M and replacements (must) | `src/engine/finance.js, src/data/defaults.js`: economics-finance-analyst, data-schema-engineer | `requirements.test.mjs`, `finance.test.js` — PASS  | [S16 H], [S54 H], [S17 H], [S50 M]; docs/07 §7.1–7.2; docs/04 §4.1 |
+| REQ-ECO-02 Tariff and bill engine (must) | `src/engine/tariff.js`: tariff-incentive-analyst | `golden.test.mjs` (#1, #3), `requirements.test.mjs`, `tariff.test.js` — PASS  | [S25 H], [S52 H]; docs/07 §7.5–7.6; docs/artifacts/sample-tariff.json |
+| REQ-ECO-03 ITC eligibility by technology and date (post-OBBBA) (must) | `src/engine/incentives.js`: tariff-incentive-analyst | `golden.test.mjs` (#6), `requirements.test.mjs`, `incentives.test.js` — PASS  | [S26 H], [S27 H], [S28 H], [S29 M], [S55 M]; docs/07 §7.4, 7.6 |
+| REQ-ECO-04 FEOC attestation and storage thresholds (must) | `src/engine/incentives.js, src/data/defaults.js`: tariff-incentive-analyst | `reference.test.mjs`, `requirements.test.mjs`, `incentives.test.js` — PASS  | [S26 H], [S29 M]; docs/07 §7.4 |
+| REQ-ECO-05 MACRS depreciation (must) | `src/engine/finance.js`: economics-finance-analyst | `golden.test.mjs` (#6/#7), `requirements.test.mjs`, `finance.test.js` — PASS  | [S30 M]; docs/07 §7.3 |
+| REQ-ECO-06 NPV, IRR, payback, LCOE (must) | `src/engine/finance.js`: economics-finance-analyst | `golden.test.mjs` (#7), `requirements.test.mjs`, `finance.test.js` — PASS  | [S18 M], [S22 H]; docs/07 §7.3, 7.6 |
+| REQ-ECO-07 Emissions with both methods labelled (must) | `src/engine/emissions.js, src/data/egrid2023.json`: tariff-incentive-analyst | `reference.test.mjs`, `requirements.test.mjs`, `emissions.test.js` — PASS  | [S31 H], [S33 H], [S56 H], [S32 H]; docs/09 §9.1–9.4 |
+| REQ-ECO-08 Banned emissions claims (must) | `src/engine/emissions.js, src/proposal/copy.js`: tariff-incentive-analyst, proposal-copywriter | `pipeline.test.mjs`, `src/content/copy.test.js`, smoke — PASS  | [S33 H]; docs/09 §9.3–9.4 |
+| REQ-ECO-09 Owner tax status and elective pay (must) | `src/pages/, src/engine/incentives.js, src/proposal/copy.js`: frontend-engineer, tariff-incentive-analyst | TO ADD (QA): tax-exempt shield = 0; elective-pay sentence; ITC_ELECTIVE_PAY_DC_VERIFY | [S26 H], [S27 H]; Ruth F-4 |
+| REQ-DAT-01 Site questionnaire (must) | `src/pages/, src/components/, src/engine/schema.js`: frontend-engineer, data-schema-engineer | `src/pages/Study.test.jsx`, `studyModel.test.js`; smoke (labels) — PARTIAL: keyboard-only completion not automated  | docs/10 §10.3; docs/artifacts/site-notes.md; docs/07 §7.4 |
+| REQ-DAT-02 CSV interval-data upload stays in the browser (must) | `src/pages/, src/engine/load.js, src/engine/worker.js`: frontend-engineer, load-resilience-analyst | `requirements.test.mjs`, `src/engine/load.test.js`, `ingest.test.js` — PARTIAL: AC4 (zero network from file select to results in a browser) not run; `ingest/` module is not wired (D-05)  | [S45 H]; docs/10 §10.7; docs/03 §3.1; docs/README synthesis matrix (CSV may contain site data) |
+| REQ-DAT-03 Built-in sample sites (must) | `src/data/sample-site/`: data-schema-engineer | `pipeline.test.mjs` (±2 %), `sample-site.test.js`, smoke — PASS  | docs/artifacts/README.md; docs/artifacts/site-notes.md |
+| REQ-DAT-04 Persistence is local only (should) | `src/pages/`: frontend-engineer | none found — GAP: should-priority; owner frontend-engineer  | docs/10 §10.1 |
+| REQ-DAT-05 One CSV parser, strict gap mode (must) | `src/engine/ingest/, src/engine/worker.js`: data-schema-engineer, frontend-engineer | TO ADD (QA): worker parse_csv strict-gap test; single-parser static check | [S45 H]; D2 |
+| REQ-DASH-01 Results dashboard (must) | `src/pages/, src/charts/`: frontend-engineer, charts-dashboard-engineer | `src/charts/Dashboard.test.jsx`, smoke — PASS  | docs/03 §3.1; docs/06 §6.2; docs/07 §7.4 |
+| REQ-DASH-02 Charts (must) | `src/charts/`: charts-dashboard-engineer | `Dashboard.test.jsx`, smoke (18 svg) — PASS  | docs/10 §10.2 |
+| REQ-DASH-03 Accessible data-table fallbacks (must) | `src/charts/`: charts-dashboard-engineer | `Dashboard.test.jsx`, smoke (tables) — PASS: jsdom axe only  | docs/10 §10.2; WCAG 2.2 (see New sources) |
+| REQ-DASH-04 What-if re-run (should) | `src/engine/worker.js, src/pages/`: dispatch-optimization-engineer, frontend-engineer | smoke (first run 0.9 s) — PARTIAL: what-if re-run speed not asserted  | docs/06 §6.4 |
+| REQ-PRO-01 Branded proposal page (must) | `src/proposal/, src/proposal/copy.js`: proposal-export-engineer, proposal-copywriter | `Proposal.test.jsx`, `pipeline.test.mjs`, smoke — PASS  | [S08 H], [S09 H], [S10 M]; docs/04 §4.4; docs/07 §7.4; docs/10 §10.7 |
+| REQ-PRO-02 Pricing rules: markup (must) | `src/proposal/pricing.js`: proposal-export-engineer | `src/proposal/pricing.test.js` — PASS  | user (assumption); docs/07 §7.1 (quote labelling) |
+| REQ-PRO-03 Pricing rules: rounding (must) | `src/proposal/pricing.js`: proposal-export-engineer | `pricing.test.js`, `format.test.js` — PASS  | user (assumption); docs/10 §10.7 (round only at display) |
+| REQ-PRO-04 Disclaimer and claims language (must) | `src/proposal/copy.js, src/content/`: proposal-copywriter | `pipeline.test.mjs`, `copy.test.js` — PASS  | [S33 H]; docs/07 header; docs/09 §9.3 |
+| REQ-PRO-05 PDF export (must) | `src/proposal/print.css`: proposal-export-engineer | `Proposal.test.jsx` (print spy), smoke (button) — PARTIAL: `page.pdf()` not run  | docs/10 §10.2 |
+| REQ-PRO-06 Engine warnings rendered in the proposal (must) | `src/proposal/`: proposal-copywriter, proposal-export-engineer | TO ADD (QA): Proposal.test.jsx warnings count and cover stamp | Ruth F-1 |
+| REQ-ASK-01 Cited Q&A function (must) | `netlify/functions/ask.mjs, scripts/build-docs-index.mjs, server-data/`: backend-citation-engineer | `tests/ask.test.mjs` — PASS: mocked Anthropic; injection, 413/400, 503, 429, quote verification  | [S47 H], [S45 H]; docs/10 §10.4 |
+| REQ-ASK-02 Verified quotes only (must) | `netlify/functions/ask.mjs`: backend-citation-engineer | `tests/ask.test.mjs` — PASS: mocked Anthropic; injection, 413/400, 503, 429, quote verification  | docs/10 §10.4; [S46 H] |
+| REQ-ASK-03 Refuse when unsupported (must) | `netlify/functions/ask.mjs, src/pages/`: backend-citation-engineer, frontend-engineer | `tests/ask.test.mjs` — PASS: mocked Anthropic; injection, 413/400, 503, 429, quote verification  | docs/10 §10.4 |
+| REQ-ASK-04 Injection hardening and abuse limits (must) | `netlify/functions/ask.mjs`: backend-citation-engineer, security-privacy-engineer | `tests/ask.test.mjs` — PASS: mocked Anthropic; injection, 413/400, 503, 429, quote verification  | [S46 H], [S45 H]; docs/10 §10.4, 10.6 |
+| REQ-ASK-05 Q&A page (must) | `src/pages/`: frontend-engineer | `src/pages/Ask.test.jsx`, smoke (mocked /api/ask, refusal, 501 chars) — PASS  | docs/10 §10.4 |
+| REQ-ASK-06 Answer-text verification (must) | `netlify/functions/ask.mjs`: backend-citation-engineer | TO ADD (QA): ask.test.mjs short-quote, [S##] strip, URL strip, banned phrase, key leak | [S46 H]; Zed F2 |
+| REQ-RES-01 Resources page (must) | `src/pages/Resources.jsx, src/data/resources.js`: frontend-engineer, product-manager | `src/data/resources.test.js`, `Resources.test.jsx`, smoke — RED (smoke): D-03: Resources overflows 360 px  | docs/10 §10.5; docs/sources.md |
+| REQ-SEC-01 No secrets in dist/ (must) | `tests/security.test.mjs, vite config`: security-privacy-engineer | `tests/static.test.mjs` (dist scan) — PASS: `check:secrets` script is not present (devops)  | [S45 H]; docs/10 §10.1, 10.5, 10.7 |
+| REQ-SEC-02 Security headers (must) | `netlify.toml`: security-privacy-engineer, devops-release-engineer | `tests/static-config.test.mjs` — RED (7 tests): D-02: no `[[headers]]` yet (devops wave 5)  | [S45 H], [S46 H]; docs/10 §10.5 |
+| REQ-SEC-03 Input bounds (must) | `src/engine/schema.js`: data-schema-engineer, security-privacy-engineer | `schema.test.js`, `schema.errors.test.js`, `static.test.mjs` (no dangerouslySetInnerHTML) — PASS: BOUNDS values await security review  | docs/10 §10.7; docs/03 §3.6; docs/06 §6.6 |
+| REQ-SEC-04 No site data sent to a server in v1 (must) | `tests/security.test.mjs, src/pages/`: security-privacy-engineer, frontend-engineer | `static.test.mjs` (no third-party fetch), smoke (no external requests) — PASS  | docs/README synthesis matrix (03); docs/10 §10.1 |
+| REQ-SEC-05 Dependency and supply-chain hygiene (should) | `package.json, docs/security.md`: security-privacy-engineer, devops-release-engineer | `src/data/resources.test.js` (package.json vs list) — PARTIAL: lockfile/audit not run  | [S45 H] |
+| REQ-SEC-06 Q&A privacy notice (must) | `src/pages/Ask.jsx, src/content/ui.js`: frontend-engineer | TO ADD (QA): Ask.test.jsx renders ASK_COPY.privacy | [S45 H]; Viktor F-1 |
+| REQ-BLD-01 Netlify configuration (must) | `netlify.toml (repo root), app/package.json`: devops-release-engineer, systems-architect | `tests/static-config.test.mjs` — PASS: build/publish/functions/Node 22/SPA fallback  | [S45 H]; docs/10 §10.6 |
+| REQ-BLD-02 Automated build and test checks (must) | `app/tests/, app/package.json, app/scripts/`: qa-test-engineer, devops-release-engineer | `npm test` itself — PARTIAL: `check:secrets`, `check:headers` scripts missing (devops)  | docs/10 §10.5 |
+| REQ-BLD-03 README with deploy steps (must) | `app/README.md`: devops-release-engineer | none — GAP: README deploy steps are a document check  | [S45 H]; docs/10 §10.6 |
+| REQ-BLD-04 Performance and bundle budget (should) | `app/tests/`: qa-test-engineer | `golden/hashes.test.mjs` (perf, hard limit 1,500 ms) — PARTIAL: Bayview 475 ms single run vs 500 ms budget (no margin); bundle budget not asserted  | docs/06 §6.4 |
+| REQ-NEG-01 Islanded PV with no grid-forming source (must) | via REQ-ENG-09; guard tests: qa-test-engineer | `golden.test.mjs`, `requirements.test.mjs` (ISLAND_NO_GRID_FORMING) — PASS  | docs/README failure mode list |
+| REQ-NEG-02 Peak shaving or outage results from monthly-bill 'flat' load (must) | via REQ-ENG-04, REQ-DAT-02; guard tests: qa-test-engineer | `requirements.test.mjs` (L3 rejected) — PASS  | docs/README failure mode list |
+| REQ-NEG-03 Time-zone / DST misalignment of PV and load (must) | via REQ-ENG-01; guard tests: qa-test-engineer | `reference.test.mjs` (zero at midnight, centroid 11–14 LST) — PASS  | docs/README failure mode list |
+| REQ-NEG-04 Outage simulation starting at 100 % SOC (must) | via REQ-ENG-11; guard tests: qa-test-engineer | `golden.test.mjs` (#5) — PASS  | docs/README failure mode list |
+| REQ-NEG-05 Unlimited genset fuel or below-minimum-load operation (must) | via REQ-ENG-07; guard tests: qa-test-engineer | `golden.test.mjs` (#4), `property` — PASS  | docs/README failure mode list |
+| REQ-NEG-06 Emergency-permitted genset dispatched for economics (must) | via REQ-ENG-08; guard tests: qa-test-engineer | `property`, `requirements.test.mjs` — PASS  | docs/README failure mode list |
+| REQ-NEG-07 Nameplate vs usable kWh; RTE double-counting (must) | via REQ-ENG-05; guard tests: qa-test-engineer | `reference.test.mjs`, `requirements.test.mjs` — PASS  | docs/README failure mode list |
+| REQ-NEG-08 No degradation or replacements over 25 years (must) | via REQ-ENG-02, REQ-ENG-06, REQ-ECO-01; guard tests: qa-test-engineer | `requirements.test.mjs` — PASS  | docs/README failure mode list |
+| REQ-NEG-09 Solar ITC after the OBBBA deadlines, or without FEOC (must) | via REQ-ECO-03, REQ-ECO-04; guard tests: qa-test-engineer | `golden.test.mjs` (#6), `requirements.test.mjs` — PASS  | docs/README failure mode list |
+| REQ-NEG-10 Pack $/kWh used as installed cost (must) | via REQ-ECO-01; guard tests: qa-test-engineer | `requirements.test.mjs` (BESS_PACK_PRICE) — PASS  | docs/README failure mode list |
+| REQ-NEG-11 Average emission factors presented as avoided emissions; 'carbon neutral' claims (must) | via REQ-ECO-07, REQ-ECO-08, REQ-PRO-04; guard tests: qa-test-engineer | `pipeline.test.mjs`, `reference.test.mjs` — PASS  | docs/README failure mode list |
+| REQ-NEG-12 Hallucinated Q&A citations; API keys in the bundle (must) | via REQ-ASK-02, REQ-ASK-03, REQ-SEC-01; guard tests: qa-test-engineer | `ask.test.mjs`, `static.test.mjs` — PASS  | docs/README failure mode list |
 
 ## 7. Source status used in this document
 
