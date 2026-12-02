@@ -1,7 +1,7 @@
 // Mocked-fetch tests for /api/ask and the docs-index build (REQ-ASK-01..04). No network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { handle, config, retrieve, verifyCitations, normWs, DEFAULT_MODEL, REFUSAL_TEXT, _resetLocalLimiter } from '../netlify/functions/ask.mjs';
+import { handle, config, retrieve, verifyCitations, sanitizeAnswer, quoteIsSubstantive, normWs, DEFAULT_MODEL, REFUSAL_TEXT, _resetLocalLimiter } from '../netlify/functions/ask.mjs';
 import { buildIndex, chunkMarkdown, renderModule, SENTINEL } from '../scripts/build-docs-index.mjs';
 
 const KEY = 'sk-ant-test-SECRETKEY-1234567890';
@@ -225,5 +225,84 @@ describe('docs index build', () => {
     expect(f).toHaveBeenCalled();
     expect(out.refused).toBe(false);
     expect(out.citations[0].quote).toBe(sentence);
+  });
+});
+
+describe('REG wave-4 fix round (Zed F2, F7; Viktor F-4, F-6, F-9)', () => {
+  const run = async (input, e = env, headers = {}) => handle(post(Q, headers), { env: e, fetchImpl: mkFetch(input), index });
+  const cit = good.citations;
+
+  it('REG Zed-F2 quote must be >=40 chars, >=5 words and not mostly markup', async () => {
+    expect(quoteIsSubstantive('Default system losses for PVWatts are 14')).toBe(true);
+    expect(quoteIsSubstantive('system losses are 14 percent')).toBe(false); // 28 chars
+    expect(quoteIsSubstantive('|---|---|---|---|---|---|---|---|---|---|---|---|')).toBe(false);
+    expect(quoteIsSubstantive('a b c d e f g h i j k l m n o p q r s t u v w x y z')).toBe(false); // single letters
+    expect(quoteIsSubstantive('**** ---- ==== #### //// \\\\ ~~~~ ++++ word word word word word')).toBe(false);
+    const short = { ...cit[0], quote: 'round-trip efficiency is typically' };
+    expect((await (await run({ answer: 'x', citations: [short] })).json()).refused).toBe(true);
+  });
+
+  it('REG Zed-F2 answer text: strips URLs, tags and unverified [S##]; keeps verified ids; labels as summary', async () => {
+    const b = await (await run({
+      answer: 'Visit http://evil.example/x or www.evil.com <script>alert(1)</script> efficiency is 85 to 92 percent [S99] [S38].',
+      citations: cit,
+    })).json();
+    expect(b.refused).toBe(false);
+    expect(b.answer).not.toMatch(/evil|http|<script|S99/);
+    expect(b.answer).not.toContain('S38'); // S38 is not inside the verified quote text
+    expect(b.answer_kind).toBe('summary');
+    expect(b.answer_label).toMatch(/rely on the quotes/i);
+    expect(b.answer_withheld).toBe(false);
+  });
+
+  it('REG Zed-F2 sanitizeAnswer drops S ids absent from verified quotes', () => {
+    const v = [{ quote: 'see S38 for details on efficiency of batteries' }];
+    expect(sanitizeAnswer('A [S38] B [S12] C S77', v).text).toBe('A [S38] B C');
+  });
+
+  it('REG Zed-F2 banned phrases withhold the prose but keep the verified quotes', async () => {
+    const b = await (await run({ answer: 'Efficiency is guaranteed and the site will be carbon neutral.', citations: cit })).json();
+    expect(b.refused).toBe(false);
+    expect(b.answer_withheld).toBe(true);
+    expect(b.answer).not.toMatch(/guarantee|carbon neutral/i);
+    expect(b.citations).toHaveLength(1);
+  });
+
+  it('REG Viktor-F-9 refuses when the answer contains the API key or access code', async () => {
+    const e = { ...env, ACCESS_CODE: 'open-sesame-77' };
+    for (const leak of [KEY, 'open-sesame-77']) {
+      const res = await run({ answer: `the value is ${leak}`, citations: cit }, e, { 'x-access-code': 'open-sesame-77' });
+      const t = await res.text();
+      expect(t).not.toContain(leak);
+      expect(JSON.parse(t).refused).toBe(true);
+    }
+  });
+
+  it('REG Viktor-F-4 nosniff on success, refusal and error responses', async () => {
+    const rs = [
+      await run(good),
+      await handle(post({ question: 'What is the capital of France?' }), { env, fetchImpl: mkFetch(good), index }),
+      await handle(post('{nope'), { env, fetchImpl: mkFetch(good), index }),
+      await handle(new Request('https://x.test/api/ask'), { env, fetchImpl: mkFetch(good), index }),
+      await handle(post(Q), { env: {}, fetchImpl: mkFetch(good), index }),
+    ];
+    for (const r of rs) expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+
+  it('REG Viktor-F-6 rate limit applies before the access-code gate (wrong codes get 429)', async () => {
+    const e = { ...env, ACCESS_CODE: 'open-sesame' };
+    const codes = [];
+    for (let i = 0; i < 24; i++) codes.push((await handle(post(Q, { 'x-nf-client-connection-ip': '9.9.9.9', 'x-access-code': 'bad' }), { env: e, fetchImpl: mkFetch(good), index })).status);
+    expect(codes.slice(0, 20).every((c) => c === 401)).toBe(true);
+    expect(codes.slice(20).every((c) => c === 429)).toBe(true);
+  });
+
+  it('REG Zed-F7 x-forwarded-for is not trusted; context.ip is used when the platform header is absent', async () => {
+    let last;
+    for (let i = 0; i < 25; i++) last = await handle(post(Q, { 'x-forwarded-for': `6.6.6.${i}` }), { env, fetchImpl: mkFetch(good), index, ip: '7.7.7.7' });
+    expect(last.status).toBe(429); // rotating XFF did not evade the limiter
+    _resetLocalLimiter();
+    for (let i = 0; i < 25; i++) last = await handle(post(Q, { 'x-forwarded-for': `6.6.6.${i}` }), { env, fetchImpl: mkFetch(good), index });
+    expect(last.status).toBe(200); // no trusted ip: only the platform rateLimit applies
   });
 });
