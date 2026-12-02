@@ -4,3 +4,4 @@ __pycache__/
 node_modules/
 .env
 .env.*
+app/server-data/docs-index.mjs
