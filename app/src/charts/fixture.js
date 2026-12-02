@@ -22,7 +22,7 @@ export function makeResultFixture() {
   const cashflows = Array.from({ length: N + 1 }, (_, y) => {
     const net = y === 0 ? -700000 : 62000;
     cum += net;
-    return { year: y, capex_usd: y === 0 ? -700000 : 0, om_usd: 0, fuel_usd: 0, replacement_usd: 0, bill_savings_usd: y === 0 ? 0 : 62000, itc_usd: 0, tax_benefit_usd: 0, net_usd: net, cumulative_usd: cum };
+    return { year: y, capex_usd: y === 0 ? -700000 : 0, om_usd: 0, fuel_usd: 0, replacement_usd: 0, bill_savings_usd: y === 0 ? 0 : 62000, itc_usd: 0, tax_benefit_usd: 0, salvage_usd: y === N ? 5000 : 0, net_usd: net, cumulative_usd: cum };
   });
   return {
     schema_version: 'result/1', ok: true, engine_version: '1.0.0',
@@ -44,13 +44,14 @@ export function makeResultFixture() {
       duration_h: 24, starts_evaluated: 8760, fraction_survived: 0.9, worst_start_hour: 100, worst_survived_h: 10, survival_by_duration: Array.from({ length: 336 }, (_, i) => Math.max(0, 1 - i / 400)),
       unserved_critical_kwh_mean: 1, unserved_critical_kwh_worst: 5, unserved_critical_hours_mean: 0.1, fuel_used_gal_mean: 2, fuel_used_gal_max: 9,
       goal: { duration_h: 24, min_fraction_survived: 0.95, pass: false },
+      fraction_survived_without_genset: 0.6, genset_dependent: false, grid_forming: true,
     },
     yearly: [],
     emissions: {
       subregion: 'FRCC', egrid_edition: 'eGRID2023', source: 'S31',
       location_based: { method_label: 'Location-based (eGRID total output)', factor_lb_per_mwh: 784.8, before_kg_co2e: 390000, after_kg_co2e: 250000 },
       avoided: { method_label: 'Estimated avoided (eGRID non-baseload)', available: false, factor_lb_per_mwh: null, avoided_kg_co2e: null },
-      onsite_combustion_kg_co2: 200, net_reduction_kg_co2e: null, market_based_note_key: 'scope2_market_based_not_modelled',
+      onsite_combustion_kg_co2: 200, onsite_before_kg_co2: 150, onsite_after_kg_co2: 200, onsite_delta_kg_co2: 50, net_reduction_kg_co2e: null, market_based_note_key: 'scope2_market_based_not_modelled',
     },
     finance: {
       capex_lines: [], capex_total_usd: 700000,
@@ -60,7 +61,7 @@ export function makeResultFixture() {
         total_usd: 90000, deadline_banner: true,
       },
       depreciable_basis_usd: 650000, macrs_schedule: [], bonus_enabled: false, cashflows,
-      npv_usd: 123456, irr: 0.0873, simple_payback_years: 11.3, discounted_payback_years: null, lcoe_usd_per_kwh: 0.1234,
+      payback_note: null, salvage_usd: 5000, npv_usd: 123456, irr: 0.0873, simple_payback_years: 11.3, discounted_payback_years: null, lcoe_usd_per_kwh: 0.1234,
       resilience_value: { enabled: false, npv_usd: null },
     },
     sizing: null,

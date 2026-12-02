@@ -180,6 +180,7 @@ export function CashFlowChart({ result }) {
   const cf = result?.finance?.cashflows;
   const ok = Array.isArray(cf) && cf.length > 1 && cf.every((x) => Number.isFinite(x.cumulative_usd));
   const payback = result?.finance?.simple_payback_years;
+  const noOutlay = result?.finance?.payback_note === 'no_outlay';
   let body = null; let table = null; let summary = '';
   if (ok) {
     const vals = cf.map((x) => x.cumulative_usd);
@@ -201,14 +202,16 @@ export function CashFlowChart({ result }) {
             <path d={`M${xs(payback)} ${ys(0) - 8} l7 8 l-7 8 l-7 -8 z`} fill="var(--d-pv)" stroke="var(--d-fg)" strokeWidth="1.5" />
             <text x={Math.min(xs(payback) + 10, W - 110)} y={T + 14}>{`Payback ${group(payback, 1)} yr`}</text>
           </g>
-        ) : <text x={L + 8} y={T + 14}>{LABELS.neverWithinHorizon}</text>}
+        ) : <text x={L + 8} y={T + 14}>{noOutlay ? 'No up-front outlay' : LABELS.neverWithinHorizon}</text>}
       </svg>
     );
-    summary = `Simple payback: ${years(payback)}. Cumulative cash flow after year ${N}: ${usd(vals[vals.length - 1])}.`;
+    const paybackText = noOutlay ? 'no up-front outlay' : years(payback);
+    const hasSalvage = cf.some((x) => Number.isFinite(x.salvage_usd));
+    summary = `Simple payback: ${paybackText}. Cumulative cash flow after year ${N}: ${usd(vals[vals.length - 1])}.`;
     table = {
       caption: 'Cash flow by project year (USD; costs negative, benefits positive)',
-      columns: [{ key: 'year', label: 'Year' }, { key: 'net', label: 'Net cash flow', unit: 'USD' }, { key: 'cum', label: 'Cumulative', unit: 'USD' }],
-      rows: cf.map((x) => ({ year: String(x.year), net: usd(x.net_usd), cum: usd(x.cumulative_usd) })),
+      columns: [{ key: 'year', label: 'Year' }, ...(hasSalvage ? [{ key: 'salvage', label: 'Salvage value', unit: 'USD' }] : []), { key: 'net', label: 'Net cash flow', unit: 'USD' }, { key: 'cum', label: 'Cumulative', unit: 'USD' }],
+      rows: cf.map((x) => ({ year: String(x.year), ...(hasSalvage ? { salvage: usd(x.salvage_usd ?? 0) } : {}), net: usd(x.net_usd), cum: usd(x.cumulative_usd) })),
     };
   }
   return (
@@ -269,13 +272,20 @@ export function SurvivalChart({ result }) {
 export function EmissionsChart({ result }) {
   const e = result?.emissions;
   const ok = e && e.location_based && e.avoided;
+  const hasOnsite = ok && Number.isFinite(e.onsite_before_kg_co2) && Number.isFinite(e.onsite_after_kg_co2);
   let body = null; let table = null; let summary = '';
   if (ok) {
     const rows = [
       { key: 'lb-before', label: `${e.location_based.method_label}: before`, v: e.location_based.before_kg_co2e, color: 'var(--d-before)' },
       { key: 'lb-after', label: `${e.location_based.method_label}: after`, v: e.location_based.after_kg_co2e, color: 'var(--d-after)' },
       { key: 'avoided', label: e.avoided.method_label, v: e.avoided.available ? e.avoided.avoided_kg_co2e : null, color: 'var(--d-bess)' },
-      { key: 'onsite', label: 'On-site combustion (genset, year 1)', v: e.onsite_combustion_kg_co2, color: 'var(--d-genset)' },
+      ...(hasOnsite
+        ? [
+          { key: 'onsite-before', label: 'On-site combustion: before', v: e.onsite_before_kg_co2, color: 'var(--d-before)' },
+          { key: 'onsite-after', label: 'On-site combustion: after', v: e.onsite_after_kg_co2, color: 'var(--d-genset)' },
+          { key: 'onsite-delta', label: 'On-site combustion: change', v: e.onsite_delta_kg_co2, color: 'var(--d-genset)' },
+        ]
+        : [{ key: 'onsite', label: 'On-site combustion (genset, year 1)', v: e.onsite_combustion_kg_co2, color: 'var(--d-genset)' }]),
     ];
     const vmax = Math.max(...rows.map((r) => (Number.isFinite(r.v) ? Math.abs(r.v) : 0)), 1);
     const labelW = 150;
@@ -308,8 +318,14 @@ export function EmissionsChart({ result }) {
         { m: `${e.location_based.method_label}: before`, v: group(e.location_based.before_kg_co2e, 0), f: group(e.location_based.factor_lb_per_mwh, 1) },
         { m: `${e.location_based.method_label}: after`, v: group(e.location_based.after_kg_co2e, 0), f: group(e.location_based.factor_lb_per_mwh, 1) },
         { m: e.avoided.method_label, v: e.avoided.available ? group(e.avoided.avoided_kg_co2e, 0) : LABELS.notAvailable, f: e.avoided.available ? group(e.avoided.factor_lb_per_mwh, 1) : LABELS.notAvailable },
-        { m: 'On-site combustion (genset, year 1)', v: group(e.onsite_combustion_kg_co2, 0), f: LABELS.notApplicable },
-        { m: 'Net reduction (avoided minus on-site)', v: e.net_reduction_kg_co2e == null ? LABELS.notAvailable : group(e.net_reduction_kg_co2e, 0), f: LABELS.notApplicable },
+        ...(hasOnsite
+          ? [
+            { m: 'On-site combustion: before', v: group(e.onsite_before_kg_co2, 0), f: LABELS.notApplicable },
+            { m: 'On-site combustion: after', v: group(e.onsite_after_kg_co2, 0), f: LABELS.notApplicable },
+            { m: 'On-site combustion: change (after minus before)', v: group(e.onsite_delta_kg_co2, 0), f: LABELS.notApplicable },
+          ]
+          : [{ m: 'On-site combustion (genset, year 1)', v: group(e.onsite_combustion_kg_co2, 0), f: LABELS.notApplicable }]),
+        { m: 'Net reduction (avoided minus change in on-site combustion)', v: e.net_reduction_kg_co2e == null ? LABELS.notAvailable : group(e.net_reduction_kg_co2e, 0), f: LABELS.notApplicable },
       ],
     };
   }

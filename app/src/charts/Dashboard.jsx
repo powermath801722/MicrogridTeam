@@ -17,7 +17,7 @@ function Kpi({ id, label, value, note, pass }) {
 }
 
 export function Banners({ result }) {
-  const { labels = {}, site = {}, finance = {} } = result;
+  const { labels = {}, site = {}, finance = {}, outage = {}, design = {} } = result;
   return (
     <div className="mfs-banners" aria-label="Notices">
       {labels.screening || site.synthetic ? (
@@ -26,6 +26,8 @@ export function Banners({ result }) {
           {labels.screening ? <>{BANNERS.screening} (load data tier: {labels.load_tier})</> : null}
         </p>
       ) : null}
+      {outage.genset_dependent ? <p className="mfs-banner" data-kind="genset-spof" role="note">Single point of failure: the outage goal is met only with the generator. Without it, {outage.fraction_survived_without_genset == null ? 'survival is not available' : `${pct(outage.fraction_survived_without_genset, 1)} of outage starts survive`}.</p> : null}
+      {outage.grid_forming === false && (design.pv?.kwdc > 0) ? <p className="mfs-banner" data-kind="grid-forming" role="note">PV cannot run during an outage without a grid-forming source (battery inverter or generator); this design has none, so PV is not counted toward outage survival.</p> : null}
       {finance.itc?.deadline_banner ? <p className="mfs-banner" data-kind="deadline" role="note">{BANNERS.itcDeadline}</p> : null}
       {labels.pv_source_label ? <p className="mfs-banner" data-kind="source" role="note">PV source: {labels.pv_source_label}</p> : null}
     </div>
@@ -43,7 +45,7 @@ export function KpiCards({ result }) {
       <Kpi id="capex" label="Capex" value={usd(f.capex_total_usd)} />
       <Kpi id="npv" label="Net present value" value={usd(f.npv_usd)} note={f.resilience_value?.enabled ? `Resilience value kept separate: ${usd(f.resilience_value.npv_usd)}` : null} />
       <Kpi id="irr" label="IRR" value={irr(f.irr)} />
-      <Kpi id="payback" label="Simple payback" value={years(f.simple_payback_years)} note={`Discounted: ${years(f.discounted_payback_years)}`} />
+      <Kpi id="payback" label="Simple payback" value={(f.payback_note === 'no_outlay' ? 'no up-front outlay' : years(f.simple_payback_years))} note={f.payback_note === 'no_outlay' ? null : `Discounted: ${years(f.discounted_payback_years)}`} />
       <Kpi id="lcoe" label="LCOE" value={usdPerKwh(f.lcoe_usd_per_kwh)} />
       <Kpi id="bill" label="Annual bill savings" value={usd(a.bill_savings_usd)} note={`Energy ${usd(a.energy_savings_usd)}; export credit ${usd(a.export_credit_usd)}`} />
       <Kpi id="demand" label="Demand savings (upper bound)" value={usd(a.demand_savings_usd)} note={result.labels?.demand_savings_basis || BANNERS.demandUpperBound} />
@@ -51,7 +53,9 @@ export function KpiCards({ result }) {
         note={goal ? `Target ${pct(goal.min_fraction_survived, 0)}: ${goal.pass ? 'goal met' : 'goal not met'}` : null} pass={goal ? goal.pass : undefined} />
       <Kpi id="co2-location" label={e.location_based?.method_label || 'Location-based CO2e'} value={kgCo2e(e.location_based?.after_kg_co2e)} note={`Before: ${kgCo2e(e.location_based?.before_kg_co2e)}`} />
       <Kpi id="co2-avoided" label={e.avoided?.method_label || 'Estimated avoided CO2e'} value={e.avoided?.available ? kgCo2e(e.avoided.avoided_kg_co2e) : LABELS.notAvailable}
-        note={e.net_reduction_kg_co2e == null ? null : `Net of on-site combustion: ${kgCo2e(e.net_reduction_kg_co2e)}`} />
+        note={e.net_reduction_kg_co2e == null ? null : `Net reduction (avoided minus change in on-site combustion): ${kgCo2e(e.net_reduction_kg_co2e)}`} />
+      {Number.isFinite(e.onsite_before_kg_co2) ? <Kpi id="co2-onsite" label="On-site combustion (generator)" value={`After: ${kgCo2e(e.onsite_after_kg_co2)}`} note={`Before: ${kgCo2e(e.onsite_before_kg_co2)}; change: ${kgCo2e(e.onsite_delta_kg_co2)}`} /> : null}
+      {o.fraction_survived_without_genset !== undefined ? <Kpi id="survival-no-genset" label="Survival without the generator" value={o.fraction_survived_without_genset == null ? LABELS.notAvailable : pct(o.fraction_survived_without_genset, 1)} note="Same outage starts, generator unavailable" /> : null}
     </ul>
   );
 }

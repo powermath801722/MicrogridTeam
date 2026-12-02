@@ -134,4 +134,51 @@ describe('Dashboard', () => {
       expect(src).not.toMatch(/dangerouslySetInnerHTML|<style/);
     }
   });
+
+  it('REG survival without generator KPI and single-point-of-failure banner', () => {
+    const r = makeResultFixture(); r.outage.genset_dependent = true;
+    const { unmount } = render(<Dashboard result={r} />);
+    expect(screen.getByTestId('kpi-survival-no-genset')).toHaveTextContent('60.0%');
+    expect(screen.getByText(/Single point of failure/)).toBeInTheDocument();
+    unmount();
+    render(<Dashboard result={makeResultFixture()} />);
+    expect(screen.queryByText(/Single point of failure/)).toBeNull();
+  });
+
+  it('REG grid-forming note only when not grid-forming and PV present', () => {
+    const r = makeResultFixture(); r.outage.grid_forming = false;
+    const { unmount } = render(<Dashboard result={r} />);
+    expect(screen.getByText(/PV cannot run during an outage without a grid-forming source/)).toBeInTheDocument();
+    unmount();
+    const r2 = makeResultFixture(); r2.outage.grid_forming = false; r2.design.pv = { kwdc: 0 };
+    render(<Dashboard result={r2} />);
+    expect(screen.queryByText(/grid-forming source/)).toBeNull();
+  });
+
+  it('REG emissions labels use change in on-site combustion and show before/after/change', async () => {
+    const user = userEvent.setup();
+    const r = makeResultFixture(); r.emissions.avoided = { ...r.emissions.avoided, available: true, avoided_kg_co2e: 1000, factor_lb_per_mwh: 1 }; r.emissions.net_reduction_kg_co2e = 950;
+    render(<Dashboard result={r} />);
+    expect(screen.getByTestId('kpi-co2-avoided')).toHaveTextContent('avoided minus change in on-site combustion');
+    expect(screen.getByTestId('kpi-co2-onsite')).toHaveTextContent('Before: 150 kg CO2e');
+    const panel = screen.getByRole('heading', { name: /Emissions by method/ }).closest('section');
+    await user.click(within(panel).getByRole('button', { name: 'View data table' }));
+    for (const t of ['On-site combustion: before', 'On-site combustion: after', /On-site combustion: change/, /avoided minus change in on-site combustion/]) expect(within(panel).getByText(t)).toBeInTheDocument();
+  });
+
+  it('REG payback shows no up-front outlay for no_outlay', () => {
+    const r = makeResultFixture(); r.finance.payback_note = 'no_outlay'; r.finance.simple_payback_years = null;
+    render(<Dashboard result={r} />);
+    expect(screen.getByTestId('kpi-payback')).toHaveTextContent('no up-front outlay');
+    expect(screen.getByTestId('kpi-payback')).not.toHaveTextContent('never within horizon');
+  });
+
+  it('REG cash flow table includes salvage column', async () => {
+    const user = userEvent.setup();
+    render(<Dashboard result={makeResultFixture()} />);
+    const panel = screen.getByRole('heading', { name: /Cumulative cash flow/ }).closest('section');
+    await user.click(within(panel).getByRole('button', { name: 'View data table' }));
+    expect(within(panel).getAllByRole('columnheader').some((c) => /Salvage/.test(c.textContent))).toBe(true);
+    expect(within(panel).getByText('$5,000')).toBeInTheDocument();
+  });
 });
