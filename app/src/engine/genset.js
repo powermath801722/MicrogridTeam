@@ -186,7 +186,7 @@ export function gensetWarnings(params, opts = {}) {
     }
     const short = checks.map(([label, p]) => ({ label, p, h: tankRunHours(params, p) })).filter((c) => c.h < cls);
     if (short.length) {
-      const detail = short.map((c) => `${c.h.toFixed(1)} h at ${c.label} (${c.p.toFixed(0)} kW)`).join('; ');
+      const detail = short.map((c) => `${String(Math.round(c.h * 10) / 10)} h at ${c.label} (${String(Math.round(c.p))} kW)`).join('; ');
       w.push(warn('GENSET_TANK_BELOW_NFPA110_CLASS', 'genset',
         `Genset tank (${params.tank_gal} gal) runs ${detail}, below the NFPA 110 Class ${cls} minimum of ${cls} h on stored fuel (status V, unverified). Confirm with PE/AHJ.`));
     }
