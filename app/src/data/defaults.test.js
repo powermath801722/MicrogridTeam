@@ -25,7 +25,8 @@ describe('DEFAULTS catalogue (REQ-ENG-15 AC1)', () => {
     }
   });
   it('every S## cited exists in docs/sources.md', () => {
-    expect(knownIds.size).toBe(56);
+    expect(knownIds.size).toBeGreaterThanOrEqual(56); // S57-S59 added with the real Tampa data; never shrinks
+    for (const id of ['S57', 'S58', 'S59']) expect(knownIds.has(id), id).toBe(true);
     for (const e of all) if (e.source.startsWith('S')) expect(knownIds.has(e.source), `${e.key} cites ${e.source}`).toBe(true);
   });
   it('every default has a note, a label and (for S##) a status', () => {

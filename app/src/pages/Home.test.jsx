@@ -25,3 +25,15 @@ describe('Home', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('boom');
   });
 });
+
+describe('REG sample-site data-driven notes', () => {
+  it('REG Tampa real-data card shows the neutral note, not "not a real facility"', async () => {
+    renderApp('/', makeServices({ getSamples: async () => ({
+      SAMPLE_SITES: [{ id: 'tampa-outpatient-real', label: 'Tampa outpatient (real data)', description: 'Load: NREL ComStock [S57], modelled not metered.', building_type: 'clinic', synthetic: true }],
+      loadSampleSite: () => ({}),
+    }) }));
+    expect(await screen.findByText(/Tampa outpatient \(real data\)/)).toBeInTheDocument();
+    expect(screen.getByText(/a sample or a modelled profile, not metered data/)).toBeInTheDocument();
+    expect(screen.queryByText(/not a real facility/)).toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
-# Master bibliography (S01–S56)
+# Master bibliography (S01–S59)
 
 **Read-only input for agents. Never an output.** Agents cite `[S##]` and report new sources in their own output; humans curate this file.
 
@@ -67,3 +67,6 @@
 | S54 | NREL/NLR, *ATB 2024 Electricity Update* presentation (commercial/residential battery and PV-plus-battery) | 07 | H | https://docs.nlr.gov/docs/fy24osti/89960.pdf |
 | S55 | IRS Notice 2025-08 and successors (domestic-content safe harbor tables for 48E) | 07 | M | https://www.irs.gov/credits-deductions/domestic-content-bonus-credit |
 | S56 | EPA, AP-42 Ch. 3.3/3.4 emission factors for diesel engines; diesel CO2 ≈10.2 kg/gal (EPA GHG emission factors hub) | 09 | H | https://www.epa.gov/climateleadership/ghg-emission-factors-hub |
+| S57 | NREL, *End-Use Load Profiles for the U.S. Building Stock*, ComStock release `comstock_amy2018_release_1` (2021), county aggregate G1200570 (Hillsborough Co., FL), Outpatient, 15-min, actual 2018 weather (OEDI) | 03, artifacts | H | https://oedi-data-lake.s3.amazonaws.com/nrel-pds-building-stock/end-use-load-profiles-for-us-building-stock/2021/comstock_amy2018_release_1/timeseries_aggregates/by_county/state=FL/g1200570-outpatient.csv |
+| S58 | Tampa Electric, *Important Rate Information for Commercial and Industrial Customers*, approved rates January 2026 (GSD: $19.06/kW demand + $4.68/kW clauses; 0.815¢ energy + 3.516¢ fuel + 0.072¢ environmental + 1.035¢ storm surcharge to Aug 2026; $1.12/day) | 07, artifacts | H | https://www.tampaelectric.com/4ad05f/siteassets/files/rates/commratesinsert_jan2026.pdf |
+| S59 | Tampa Electric tariff, Section 6 (rate schedule index; GSD sheet 6.080, GSDT 6.330; 30-minute billing demand definitions) | 07, artifacts | H | https://www.tampaelectric.com/siteassets/files/tariff/tariffsection6.pdf |

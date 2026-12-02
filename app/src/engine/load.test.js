@@ -144,6 +144,7 @@ describe('load tier flag', () => {
     expect(describeLoadTier('L2').screening).toBe(false);
     expect(describeLoadTier('synthetic').screening).toBe(true);
     expect(describeLoadTier('synthetic').tier).toBe('synthetic');
+    expect(describeLoadTier('synthetic').label).toBe('Sample or modelled load, not metered at this site (screening estimate)');
   });
 
   it('L3/L4 and unknown tiers are rejected in v1 (REQ-NEG-02)', () => {

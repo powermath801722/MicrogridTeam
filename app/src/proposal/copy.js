@@ -25,7 +25,7 @@ export const DISCLAIMER = DISCLAIMER_TEXT;
 const TIER_TEXT = Object.freeze({
   L1: 'utility interval data (tier L1)',
   L2: 'submetered data (tier L2)',
-  synthetic: 'a synthetic sample, not a real facility',
+  synthetic: 'a sample or modelled load profile, not this facility\'s own meter data',
 });
 
 const ITC_REASON_TEXT = Object.freeze({

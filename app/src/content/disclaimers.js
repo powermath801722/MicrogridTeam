@@ -70,7 +70,7 @@ export const FEOC_NOT_ATTESTED_NOTE =
 export const QA_DISCLAIMER =
   'Answers come only from the project documents and may be incomplete; not legal, tax or engineering advice.';
 
-export const SYNTHETIC_NOTE = 'Synthetic sample, not a real facility.';
+export const SYNTHETIC_NOTE = 'The load for this site is a sample or a modelled profile, not metered data from the facility itself; the data sources name which.';
 
 export const SCREENING_BANNER =
   'Screening estimate: the load data for this site is not utility interval data, so every figure here is for early screening only.';

@@ -11,6 +11,10 @@ import { BANNED_PHRASES, scanBanned } from '../src/content/banned.js';
 import { resolveResultKey } from '../src/proposal/format.js';
 import { fetchLiveProfile } from '../src/data/pv/pvwatts-client.js';
 import Proposal from '../src/proposal/Proposal.jsx';
+import { BANNERS } from '../src/content/ui.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Independent banned list (not imported) so a silent edit of banned.js cannot weaken this test. REQ-ECO-08, docs/09 section 9.3.
 const BANNED = ['carbon neutral', 'carbon-neutral', 'zero emissions', 'zero-emissions', 'net zero', 'net-zero', 'risk-free', 'risk free', 'guarantee'];
@@ -41,10 +45,13 @@ describe.each(SAMPLE_SITES.map((s) => s.id))('pipeline: %s', (id) => {
     expect(scanBanned(t)).toEqual([]);
     expect(BANNED_PHRASES.length).toBeGreaterThanOrEqual(5);
   });
-  it('rendered Proposal markup also has no banned phrase and says synthetic sample, not a real facility (REQ-DAT-03 AC3)', () => {
+  it('rendered Proposal markup also has no banned phrase and says "a sample or modelled load profile, not this facility\'s own meter data" (REQ-DAT-03 AC3, reworded)', () => {
     const html = renderToStaticMarkup(React.createElement(Proposal, { result, assumptions: s.assumptions, branding: { company_name: 'QA Co', logo_data_url: null, accent_color: '#1a5fb4', prepared_for: 'Test Client', date_iso: '2026-12-02' } })).toLowerCase();
     for (const b of BANNED) expect(html.includes(b), `banned "${b}" in rendered proposal`).toBe(false);
-    expect(html).toContain('not a real facility');
+    const plain = html.replace(/&#x27;|&#39;|&apos;/g, "'");
+    expect(plain).toContain("a sample or modelled load profile, not this facility's own meter data");
+    expect(plain).not.toContain('synthetic sample, not a real facility');
+    expect(plain).not.toContain('not a real facility');
     expect(html).toContain('upper bound');
   });
   it('every claim has resultKey, dataTier equal to the Result tier, and the resultKey resolves to a defined Result value', () => {
@@ -108,5 +115,98 @@ describe('REQ-DAT-03 AC2: Bayview totals against docs/artifacts/site-notes.md (+
     expect(within(r.annual.load_kwh, 1.26e6), `load ${r.annual.load_kwh}`).toBe(true);
     expect(within(r.annual.peak_kw, 291), `peak ${r.annual.peak_kw}`).toBe(true);
     expect(within(r.annual.critical_kwh / 8760, 66), `critical avg ${r.annual.critical_kwh / 8760}`).toBe(true);
+  }, 60000);
+});
+
+describe('REQ-DAT-03 AC3: screening banner wording', () => {
+  it("BANNERS.synthetic is exactly the PM-approved sentence and has no banned phrase", () => {
+    expect(BANNERS.synthetic).toBe("SCREENING ESTIMATE: the load is a sample or a modelled profile, not this facility's own meter data. See the data sources.");
+    expect(scanBanned(BANNERS.synthetic.toLowerCase())).toEqual([]);
+    for (const b of BANNED) expect(BANNERS.synthetic.toLowerCase().includes(b)).toBe(false);
+  });
+});
+
+describe('tampa-outpatient-real [REQ-DAT-03]: sanity, cross-checks against docs/artifacts/real, independent bill', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const real = path.resolve(here, '../../docs/artifacts/real');
+  const rows = fs.readFileSync(path.join(real, 'hillsborough-outpatient-2018-8760.csv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split(','));
+  const csvLoad = rows.map((r) => Number(r[1]));
+  const csvCrit = rows.map((r) => Number(r[2]));
+  const tariffJson = JSON.parse(fs.readFileSync(path.join(real, 'teco-gsd-jan2026-tariff.json'), 'utf8'));
+  const s = loadSampleSite('tampa-outpatient-real');
+  const r = runAnalysis(s.site, s.design, s.assumptions);
+
+  it('CSV has 8,760 rows; annual kWh and peak equal the CSV and the README (795,853 kWh, 227.4 kW)', () => {
+    expect(csvLoad).toHaveLength(8760);
+    const csvKwh = csvLoad.reduce((a, b) => a + b, 0);
+    const csvPeak = Math.max(...csvLoad);
+    expect(Math.abs(csvKwh - 795853) / 795853).toBeLessThan(0.0005);
+    expect(csvPeak).toBeCloseTo(227.4, 1);
+    expect(s.site.load.hourly_kw).toHaveLength(8760);
+    expect(Math.abs(s.site.load.hourly_kw.reduce((a, b) => a + b, 0) - csvKwh)).toBeLessThan(0.5);
+    expect(Math.abs(r.annual.load_kwh - csvKwh)).toBeLessThan(0.5);
+    expect(Math.abs(r.annual.peak_kw - csvPeak)).toBeLessThan(0.005);
+    const critKwh = csvCrit.reduce((a, b) => a + b, 0);
+    expect(Math.abs(r.annual.critical_kwh - critKwh)).toBeLessThan(0.5);
+    expect(critKwh / 8760).toBeCloseTo(39.2, 0); // README: average critical 39.2 kW
+    expect(Math.max(...csvCrit)).toBeCloseTo(94.7, 1); // README: peak critical 94.7 kW
+  }, 60000);
+
+  it('hour-by-hour: every sample-site load and critical value equals the CSV (+-0.005 kW)', () => {
+    for (let i = 0; i < 8760; i++) {
+      expect(Math.abs(s.site.load.hourly_kw[i] - csvLoad[i])).toBeLessThanOrEqual(0.0051);
+      expect(Math.abs(s.site.critical.hourly_kw[i] - csvCrit[i])).toBeLessThanOrEqual(0.0051);
+    }
+  });
+
+  it('tariff in the sample equals the TECO GSD JSON (energy 0.04403, demand 23.74, fixed 34.07); storm surcharge excluded', () => {
+    const t = s.site.tariff;
+    expect(tariffJson.energy_periods[0].rate_kwh).toBe(0.04403);
+    expect(t.energy_periods[0].rate_kwh).toBe(0.04403);
+    expect(t.demand.facility_rate_kw).toBe(tariffJson.demand.facility_rate_kw);
+    expect(t.demand.facility_rate_kw).toBe(23.74);
+    expect(t.fixed_monthly).toBe(34.07);
+    // 0.815 + 3.516 + 0.072 = 4.403 c/kWh; the 1.035 c/kWh storm surcharge (ends 2026-08) is NOT in the rate
+    const c = tariffJson.components.energy_cents_per_kwh;
+    expect((c.energy + c.fuel + c.environmental) / 100).toBeCloseTo(0.04403, 6);
+    expect(t.energy_periods[0].rate_kwh).not.toBeCloseTo(0.04403 + 0.01035, 4);
+    // demand components: 19.06 + 2.02 + 0.72 + 0.79 + 1.15 = 23.74
+    expect(Object.values(tariffJson.components.demand_usd_per_kw).reduce((a, b) => a + b, 0)).toBeCloseTo(23.74, 6);
+  });
+
+  it('INDEPENDENT bill-before from hourly CSV and GSD rates (cross-check of $94,864)', () => {
+    // bill = 12 x fixed + energy rate x kWh + demand rate x sum of 12 monthly peak kW (hourly, 2018 non-leap calendar).
+    //   fixed  = 12 x 34.07                                 =     408.84
+    //   energy = 0.04403 x 795,853.15 kWh                   =  35,042.1
+    //   demand = 23.74 x 2,517.00 kW (sum of monthly peaks) =  59,753.0
+    //   gross  = 95,203.83
+    // The engine's baseline bill excludes kWh served by the EXISTING emergency genset (annual.genset_kwh = 7,722.61 kWh,
+    // not grid-billed): 0.04403 x 7,722.61 = 340.02, so expected = 95,203.83 - 340.02 = 94,863.81; engine reports 94,863.81.
+    const dim = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let i = 0; let sumPeaks = 0;
+    for (const d of dim) { let m = 0; for (let k = 0; k < d * 24; k++) m = Math.max(m, csvLoad[i++]); sumPeaks += m; }
+    const kwh = csvLoad.reduce((a, b) => a + b, 0);
+    const gross = 12 * 34.07 + 0.04403 * kwh + 23.74 * sumPeaks;
+    expect(sumPeaks).toBeCloseTo(2517, 1);
+    expect(gross).toBeCloseTo(95203.83, 0);
+    const expected = gross - 0.04403 * r.annual.genset_kwh;
+    expect(Math.abs(r.annual.bill_before_usd - expected)).toBeLessThan(1);
+    expect(r.annual.bill_before_usd).toBeGreaterThan(94800);
+    expect(r.annual.bill_before_usd).toBeLessThan(94900);
+  }, 60000);
+
+  it('sanity: survival 1.0, N-1 (without genset) 0.9112, not genset-dependent, warnings list, tier label', () => {
+    expect(r.ok).toBe(true);
+    expect(r.outage.fraction_survived).toBe(1);
+    expect(r.outage.fraction_survived_without_genset).toBeCloseTo(0.9112, 4);
+    expect(r.outage.genset_dependent).toBe(false);
+    expect(r.outage.goal.pass).toBe(true);
+    expect(r.labels.load_tier).toBe('synthetic');
+    expect(r.labels.screening).toBe(true);
+    expect(r.warnings.map((w) => w.code).sort()).toEqual([
+      'BENCHMARK_STALE', 'BESS_SALVAGE_CREDIT', 'DEMAND_SAVINGS_UPPER_BOUND', 'EMISSIONS_AVOIDED_METHOD',
+      'ISOLATION_DEVICE_IN_CONTROLS', 'ITC_FEOC_REQUIRED', 'ITC_FEOC_REQUIRED', 'TARIFF_HOLIDAYS_NOT_MODELLED',
+    ]);
+    expect(r.warnings.some((w) => w.code === 'GENSET_SINGLE_POINT_OF_FAILURE')).toBe(false);
   }, 60000);
 });

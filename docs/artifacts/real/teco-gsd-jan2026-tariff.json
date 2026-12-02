@@ -1,0 +1,46 @@
+{
+  "_note": "REAL public tariff: Tampa Electric (TECO) schedule GSD (Standard General Service, Demand), approved rates for January 2026, from TECO's 'Important Rate Information for Commercial and Industrial Customers' insert (docs/sources.md S58). Per-kWh and per-kW clause charges are summed into one energy rate and one demand rate; the component breakdown is kept below. Excludes gross receipts tax, franchise fees and local taxes. Billing demand in the tariff is the highest 30-minute interval; this hourly model uses the highest hourly average (slightly understates demand). The 1.035 c/kWh storm surcharge ends August 2026 per TECO [S58]; because projects are modelled from 2027, the modelled energy rate EXCLUDES it (0.815 + 3.516 + 0.072 = 4.403 c/kWh). It is kept in `components` for reference.",
+  "name": "Tampa Electric GSD (January 2026)",
+  "currency": "USD",
+  "fixed_monthly": 34.07,
+  "energy_periods": [
+    {
+      "id": "all_hours",
+      "rate_kwh": 0.04403,
+      "default": true
+    }
+  ],
+  "demand": {
+    "facility_rate_kw": 23.74,
+    "on_peak_rate_kw": 0,
+    "on_peak_period_ids": [],
+    "ratchet": null
+  },
+  "export": {
+    "mode": "net_metering",
+    "rate_kwh": 0.04403,
+    "_comment": "Florida net metering for customer-owned renewable generation (FAC 25-6.065) credits excess energy; status V - confirm interconnection tier and credit rules with TECO"
+  },
+  "escalation_pct_yr": 2.5,
+  "time_basis": "local standard time, hour-beginning",
+  "components": {
+    "basic_service_charge_usd_per_day": 1.12,
+    "energy_cents_per_kwh": {
+      "energy": 0.815,
+      "fuel": 3.516,
+      "environmental": 0.072,
+      "storm_surcharge_until_2026_08": 1.035
+    },
+    "demand_usd_per_kw": {
+      "demand": 19.06,
+      "storm_protection": 2.02,
+      "capacity": 0.72,
+      "energy_conservation": 0.79,
+      "clean_energy_transition": 1.15
+    },
+    "source": "S58",
+    "retrieved": "2026-12-02",
+    "escalation_source": "user (V): TECO publishes annual changes; 2.5 %/yr is a planning assumption",
+    "modelled_energy_rate_excludes": "storm_surcharge_until_2026_08"
+  }
+}

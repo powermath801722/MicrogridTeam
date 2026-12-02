@@ -12,7 +12,7 @@ export const NAV = Object.freeze({
 });
 
 export const BANNERS = Object.freeze({
-  synthetic: 'SYNTHETIC SAMPLE: not a real facility.',
+  synthetic: 'SCREENING ESTIMATE: the load is a sample or a modelled profile, not this facility\'s own meter data. See the data sources.',
   screening: 'Screening estimate: load data is not utility interval data.',
   itcDeadline: 'Solar tax credit: placed in service by December 31, 2027 (confirm with a qualified tax advisor).',
   demandUpperBound: 'Demand savings are an upper bound (perfect foresight).',

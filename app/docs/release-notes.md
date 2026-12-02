@@ -25,6 +25,11 @@ Owner: `product-manager`. Written from passing test evidence. Agents never deplo
 - Q&A answers are labelled "summary: rely on the quotes"; URLs and unverified [S##] tokens are stripped.
 - Proposals list engine warnings and carry a cover stamp for BESS_PACK_PRICE or DEGRADATION_OFF.
 
+**Real public reference data**
+- Fourth built-in sample, `tampa-outpatient-real`: load modelled from NREL ComStock 2018, Hillsborough County outpatient [S57] (`docs/artifacts/real/`); tariff is a real Tampa Electric GSD rate, January 2026 [S58, S59].
+- The storm surcharge ending August 2026 is excluded from the modelled energy rate; re-check the tariff before relying on it.
+- Banner and proposal note now say "a sample or a modelled profile, not metered data from the facility itself" (REQ-DAT-03). It is still a screening estimate, not the facility's own meter data.
+
 **Deploy (human)**
 1. Push to `main`; Netlify builds from `netlify.toml`.
 2. Env vars: `ANTHROPIC_API_KEY` (secret, Functions scope); optional `NREL_API_KEY`, `ACCESS_CODE`, `ANTHROPIC_MODEL`.

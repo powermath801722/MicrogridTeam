@@ -51,6 +51,9 @@ export const DATA_SOURCES = [
   { id: "S17", name: "BloombergNEF 2025 Lithium-Ion Battery Price Survey", status: "H", url: "https://about.bnef.com/insights/clean-transport/lithium-ion-battery-pack-prices-fall-to-108-per-kilowatt-hour-despite-rising-metal-prices-bloombergnef/", used_for: "Pack prices (context only; never used as installed cost)" },
   { id: "S24", name: "NREL End-Use Load Profiles (ComStock/ResStock)", status: "H", url: "https://www.nlr.gov/buildings/end-use-load-profiles", used_for: "Commercial building load-shape reference" },
   { id: "S50", name: "Phase I Microgrid Cost Study (NREL, 2018)", status: "M", url: "https://docs.nlr.gov/docs/fy19osti/67821.pdf", used_for: "Microgrid controls cost floor" },
+  { id: "S57", name: "NREL ComStock End-Use Load Profiles, Hillsborough County FL outpatient (comstock_amy2018_release_1, 2018 weather)", status: "H", url: "https://oedi-data-lake.s3.amazonaws.com/nrel-pds-building-stock/end-use-load-profiles-for-us-building-stock/2021/comstock_amy2018_release_1/timeseries_aggregates/by_county/state=FL/g1200570-outpatient.csv", used_for: "15-minute outpatient load profile for the sample site" },
+  { id: "S58", name: "Tampa Electric, Important Rate Information for Commercial and Industrial Customers (January 2026)", status: "H", url: "https://www.tampaelectric.com/4ad05f/siteassets/files/rates/commratesinsert_jan2026.pdf", used_for: "GSD demand, energy and clause rates" },
+  { id: "S59", name: "Tampa Electric tariff, Section 6", status: "H", url: "https://www.tampaelectric.com/siteassets/files/tariff/tariffsection6.pdf", used_for: "Rate schedule index and 30-minute billing demand definitions" },
 ];
 
 export const STANDARDS = [

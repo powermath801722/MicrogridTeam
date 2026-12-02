@@ -243,7 +243,12 @@ export default function Study() {
               {num('escalationPct', 'Electricity price escalation', 'percent per year')}
             </>
           ) : (
-            <p className="mg-hint">The sample tariff is illustrative, not a real utility rate.</p>
+            (() => {
+              const t = base.site.tariff || {};
+              return t.illustrative === true
+                ? <p className="mg-hint">The sample tariff is illustrative, not a real utility rate.</p>
+                : <p className="mg-hint">Tariff: {t.name || 'sample tariff'}. This is a published utility rate.</p>;
+            })()
           )}
         </fieldset>
 

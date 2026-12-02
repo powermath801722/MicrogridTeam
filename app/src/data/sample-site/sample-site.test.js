@@ -2,9 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { SAMPLE_SITES, loadSampleSite } from './index.js';
+import { SAMPLE_SITES, loadSampleSite, TAMPA_REAL_LABEL, TAMPA_REAL_PROVENANCE } from './index.js';
 import { generateSchool, generateWaterPlant, mulberry32 } from './generate.js';
 import { decodeTenths, BAYVIEW_SITE_TENTHS } from './bayview-clinic.js';
+import { decodeHundredths } from './tampa-outpatient-real.js';
 import { validateAll } from '../../engine/schema.js';
 import { EngineError } from '../../engine/errors.js';
 
@@ -18,10 +19,10 @@ const pvIds = (() => {
 const egrid = JSON.parse(readFileSync(resolve(here, '../egrid2023.json'), 'utf8'));
 
 describe('catalogue', () => {
-  it('exactly 3 synthetic sites in fixed order', () => {
-    expect(SAMPLE_SITES.map((s) => s.id)).toEqual(IDS);
+  it('3 synthetic sites in fixed order, then the real-data site appended (Study defaults to index 0)', () => {
+    expect(SAMPLE_SITES.map((s) => s.id)).toEqual([...IDS, 'tampa-outpatient-real']);
     expect(SAMPLE_SITES.every((s) => s.synthetic === true && s.label && s.description && s.building_type)).toBe(true);
-    expect(SAMPLE_SITES.map((s) => s.building_type)).toEqual(['clinic', 'school', 'water_treatment']);
+    expect(SAMPLE_SITES.map((s) => s.building_type)).toEqual(['clinic', 'school', 'water_treatment', 'clinic']);
   });
   it('unknown id throws EngineError UNKNOWN_SAMPLE', () => {
     expect(() => loadSampleSite('nope')).toThrow(EngineError);
@@ -152,5 +153,88 @@ describe('generated sites: seeds and load shape', () => {
   it('generate.js uses no forbidden non-determinism', () => {
     const src = readFileSync(resolve(here, 'generate.js'), 'utf8').replace(/\/\/.*$/gm, '');
     expect(src).not.toMatch(/Math\.random|Date\.now|new Date|Math\.(sin|cos|exp|log|pow)|performance\.now|Intl/);
+  });
+});
+
+describe('tampa-outpatient-real: NREL ComStock 2018 + Tampa Electric GSD Jan 2026 [S57][S58]', () => {
+  const { site, design, assumptions } = loadSampleSite('tampa-outpatient-real');
+  const realDir = resolve(here, '../../../../docs/artifacts/real');
+  const rows = readFileSync(resolve(realDir, 'hillsborough-outpatient-2018-8760.csv'), 'utf8').trim().split(/\r?\n/).slice(1).map((l) => l.split(','));
+  const csvSite = rows.map((r) => Number(r[1]));
+  const csvCrit = rows.map((r) => Number(r[2]));
+  const json = JSON.parse(readFileSync(resolve(realDir, 'teco-gsd-jan2026-tariff.json'), 'utf8'));
+  it('validates and has the agreed label, id and location', () => {
+    expect(validateAll(site, design, assumptions)).toEqual({ ok: true, errors: [] });
+    expect(site.id).toBe('tampa-outpatient-real');
+    expect(site.name).toBe(TAMPA_REAL_LABEL);
+    expect(SAMPLE_SITES.find((s) => s.id === site.id).label).toBe('Tampa outpatient clinic: real public data (NREL ComStock 2018 + Tampa Electric GSD 2026)');
+    expect(site.location).toEqual({ lat_deg: 27.95, lon_deg: -82.46, utc_offset_h: -5, egrid_subregion: 'FRCC' });
+    expect(site.pv.profile_id).toBe('fl-tampa-tmy');
+    expect(pvIds).toContain(site.pv.profile_id);
+  });
+  it('annual kWh and peak match the CSV within 0.5 % (and the README: 795,853 kWh, 227.4 kW)', () => {
+    const kwh = sum(site.load.hourly_kw);
+    expect(Math.abs(kwh / sum(csvSite) - 1)).toBeLessThan(0.005);
+    expect(Math.abs(Math.max(...site.load.hourly_kw) / Math.max(...csvSite) - 1)).toBeLessThan(0.005);
+    expect(Math.abs(kwh / 795853 - 1)).toBeLessThan(0.005);
+    expect(Math.abs(Math.max(...site.load.hourly_kw) / 227.4 - 1)).toBeLessThan(0.005);
+    expect(Math.abs(sum(site.critical.hourly_kw) / 8760 / 39.2 - 1)).toBeLessThan(0.01);
+  });
+  it('is the CSV value for value, critical <= site', () => {
+    expect(site.load.hourly_kw).toEqual(csvSite);
+    expect(site.critical.hourly_kw).toEqual(csvCrit);
+    expect(rows[0][0]).toBe('2018-01-01 00:00');
+    expect(rows[8759][0]).toBe('2018-12-31 23:00');
+    expect(site.load.year).toBe(2018);
+  });
+  it('tariff fields equal the JSON (real rates, not illustrative)', () => {
+    const t = site.tariff;
+    expect(t.name).toBe(json.name);
+    expect(t.illustrative).toBe(false);
+    expect(t.currency).toBe(json.currency);
+    expect(t.fixed_monthly).toBe(json.fixed_monthly);
+    expect(t.energy_periods).toEqual(json.energy_periods);
+    expect(t.demand).toEqual(json.demand);
+    expect(t.export).toEqual({ mode: json.export.mode, rate_kwh: json.export.rate_kwh });
+    expect(t.escalation_pct_yr).toBe(json.escalation_pct_yr);
+    expect(t.time_basis).toBe(json.time_basis);
+    // the summed component breakdown in the JSON agrees with the rates used (cents/kWh -> USD, USD/kW)
+    const c = json.components;
+    const e = Object.entries(c.energy_cents_per_kwh).filter(([k]) => k !== c.modelled_energy_rate_excludes).reduce((a, [, b]) => a + b, 0) / 100;
+    expect(c.modelled_energy_rate_excludes).toBe('storm_surcharge_until_2026_08');
+    const d = Object.values(c.demand_usd_per_kw).reduce((a, b) => a + b, 0);
+    expect(Math.abs(e - t.energy_periods[0].rate_kwh)).toBeLessThan(1e-9);
+    expect(Math.abs(d - t.demand.facility_rate_kw)).toBeLessThan(1e-9);
+    expect(Math.abs(c.basic_service_charge_usd_per_day * 365 / 12 - t.fixed_monthly)).toBeLessThan(0.01);
+  });
+  it('honest tier and provenance: modelled data is tier synthetic; cites S57/S58; critical split user/V', () => {
+    expect(site.load.tier).toBe('synthetic');
+    expect(site.synthetic).toBe(true);
+    expect(site.load.source_label.length).toBeLessThanOrEqual(200);
+    expect(site.load.source_label).toMatch(/S57/);
+    expect(site.load.source_label).toMatch(/S58/);
+    expect(site.load.source_label).toMatch(/not metered/);
+    expect(site.load.source_label).toMatch(/critical split user\/V/);
+    expect(TAMPA_REAL_PROVENANCE.load).toMatch(/S57/);
+    expect(TAMPA_REAL_PROVENANCE.tariff).toMatch(/S58/);
+    expect(TAMPA_REAL_PROVENANCE.critical).toMatch(/user.*V/);
+  });
+  it('same design defaults as Bayview, so the two are comparable', () => {
+    const b = loadSampleSite('bayview-clinic');
+    expect(design).toEqual(b.design);
+    expect(assumptions).toEqual(b.assumptions);
+    expect(site.existing_genset).toEqual(b.site.existing_genset);
+    expect(site.resilience_goal).toEqual({ duration_h: 72, min_fraction_survived: 0.9 });
+    expect(assumptions.tax_status).toBe('tax_exempt');
+    expect(assumptions.itc.begin_construction).toBe('2027-04-01');
+    expect(assumptions.itc.placed_in_service).toBe('2027-12-15');
+    expect(design.pv.kwdc).toBe(400);
+    expect(design.bess.kw).toBe(250);
+    expect(design.bess.kwh_usable).toBe(1000);
+  });
+  it('bundle stays reasonable and the other samples are untouched', () => {
+    expect(statSync(resolve(here, 'tampa-outpatient-real.js')).size).toBeLessThan(120 * 1024);
+    expect(decodeHundredths('4234 1736')).toEqual([42.34, 17.36]);
+    expect(sum(loadSampleSite('bayview-clinic').site.load.hourly_kw)).toBeCloseTo(sum(decodeTenths(BAYVIEW_SITE_TENTHS)), 6);
   });
 });

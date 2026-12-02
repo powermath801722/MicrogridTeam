@@ -56,7 +56,7 @@ describe('Proposal', () => {
   });
   it('screening and synthetic banners show for synthetic tier; no banned phrases anywhere', () => {
     const { container } = render(<Proposal result={withCapex(makeFixtureResult({ tier: 'synthetic' }))} assumptions={A} branding={B} />);
-    expect(container.querySelector('#mp-cover').textContent).toMatch(/SYNTHETIC SAMPLE/);
+    expect(container.querySelector('#mp-cover').textContent).toMatch(/SCREENING ESTIMATE: the load is a sample or a modelled profile/);
     expect(container.querySelector('#mp-cover').textContent).toMatch(/Screening estimate/);
     expect(scanBanned(container.textContent)).toEqual([]);
   });

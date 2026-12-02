@@ -1,8 +1,9 @@
-// sample-site/index.js: the three built-in SYNTHETIC sample sites (REQ-DAT-03, ADR 0002 section 5.2).
+// sample-site/index.js: the four built-in sample sites (three SYNTHETIC, one MODELLED-from-public-data) (REQ-DAT-03, ADR 0002 section 5.2).
 // Owner: data-schema-engineer (Sam).
 //   bayview-clinic   docs/artifacts load/tariff/notes (generated once into bayview-clinic.js)
 //   harbor-school    generate.js, mulberry32 seed 101
 //   riverside-water  generate.js, mulberry32 seed 202
+//   tampa-outpatient-real  NREL ComStock 2018 [S57] load + real TECO GSD Jan 2026 tariff [S58] (appended 4th; Study.jsx defaults to SAMPLE_SITES[0])
 // Each call returns fresh deep copies, so callers may mutate or freeze them.
 
 import { EngineError } from '../../engine/errors.js';
@@ -11,17 +12,28 @@ import { makeDefaultDesign, makeDefaultAssumptions } from '../defaults.js';
 import { BAYVIEW_SITE_TENTHS, BAYVIEW_CRITICAL_TENTHS, decodeTenths } from './bayview-clinic.js';
 import { generateSchool, generateWaterPlant, SEED_SCHOOL, SEED_WATER } from './generate.js';
 import { SAMPLE_TARIFF_FILE } from './tariff.js';
+import { TECO_GSD_TARIFF_FILE } from './tariff-teco-gsd.js';
+import { TAMPA_REAL_SITE_HUNDREDTHS, TAMPA_REAL_CRITICAL_HUNDREDTHS, decodeHundredths } from './tampa-outpatient-real.js';
+
+export const TAMPA_REAL_LABEL = 'Tampa outpatient clinic: real public data (NREL ComStock 2018 + Tampa Electric GSD 2026)';
+/** Full provenance text for the real-data sample (site.load.source_label is capped at 200 chars). */
+export const TAMPA_REAL_PROVENANCE = Object.freeze({
+  load: 'NREL ComStock End-Use Load Profiles, Hillsborough County outpatient aggregate, actual 2018 weather, scaled to 40,000 sq ft [S57] (H). Modelled, not metered.',
+  critical: 'Critical share of each end use is a user assumption [user] (V); replace with metered critical-panel data.',
+  tariff: 'Tampa Electric schedule GSD, January 2026 rates [S58] (H), tariff index [S59]; net-metering export rule (V).',
+});
 
 export const SAMPLE_SITES = Object.freeze([
   Object.freeze({ id: 'bayview-clinic', label: 'Bayview Community Health Center (synthetic sample)', description: 'Outpatient clinic and county hurricane resilience hub, Tampa FL. Existing 150 kW emergency-only diesel genset. 72 h resilience goal.', building_type: 'clinic', synthetic: true }),
   Object.freeze({ id: 'harbor-school', label: 'Harbor School (synthetic sample)', description: 'K-12 school, Baltimore MD: weekday daytime load with a summer dip. No existing genset.', building_type: 'school', synthetic: true }),
   Object.freeze({ id: 'riverside-water', label: 'Riverside Water Treatment Plant (synthetic sample)', description: 'Water-treatment plant, Phoenix AZ: flat 24/7 base load with pumping peaks. Existing 400 kW emergency-only diesel genset.', building_type: 'water_treatment', synthetic: true }),
+  Object.freeze({ id: 'tampa-outpatient-real', label: TAMPA_REAL_LABEL, description: 'Outpatient clinic, Tampa FL, 40,000 sq ft. Load: NREL ComStock Hillsborough County outpatient, actual 2018 weather, modelled not metered [S57]. Tariff: real Tampa Electric GSD, January 2026 [S58]. Critical split is a user assumption (V). Existing 150 kW emergency-only diesel genset. 72 h goal.', building_type: 'clinic', synthetic: true }),
 ]);
 
 const GOAL_FRACTION = 0.9;
 
 function baseSite(meta, load, critical) {
-  const { tariff } = importTariffFile(JSON.parse(JSON.stringify(SAMPLE_TARIFF_FILE)));
+  const { tariff } = importTariffFile(JSON.parse(JSON.stringify(meta.tariff_file || SAMPLE_TARIFF_FILE)));
   return {
     schema_version: SCHEMA_VERSIONS.site,
     id: meta.id,
@@ -31,7 +43,7 @@ function baseSite(meta, load, critical) {
     building: meta.building,
     roof_area_m2: meta.roof_area_m2,
     carport_spaces: meta.carport_spaces,
-    load: { tier: 'synthetic', year: 2025, source_label: meta.source_label, hourly_kw: load },
+    load: { tier: 'synthetic', year: meta.year || 2025, source_label: meta.source_label, hourly_kw: load },
     critical: { mode: 'series', percent: null, flat_kw: null, hourly_kw: critical },
     tariff,
     existing_genset: meta.existing_genset,
@@ -61,6 +73,21 @@ const BUILDERS = {
       existing_genset: { rated_kw: 150, tank_gal: 500, fuel: 'diesel', permit_class: 'emergency_only', install_year: 2009 },
       duration_h: 72, pv_profile_id: 'fl-tampa-tmy',
     }, decodeTenths(BAYVIEW_SITE_TENTHS), decodeTenths(BAYVIEW_CRITICAL_TENTHS));
+    const design = makeDefaultDesign();
+    design.pv.kwdc = 400;
+    Object.assign(design.bess, { kw: 250, kwh_usable: 1000, kwh_nameplate: 1100 });
+    Object.assign(design.genset, { source: 'existing', rated_kw: 150, tank_gal: 500, fuel: 'diesel' });
+    return { site, design, assumptions: assumptions() };
+  },
+  'tampa-outpatient-real'() {
+    const site = baseSite({
+      id: 'tampa-outpatient-real', name: TAMPA_REAL_LABEL, year: 2018, tariff_file: TECO_GSD_TARIFF_FILE,
+      location: { lat_deg: 27.95, lon_deg: -82.46, utc_offset_h: -5, egrid_subregion: 'FRCC' },
+      building: { type: 'clinic', floor_area_m2: 3716 }, roof_area_m2: 2600, carport_spaces: 60,
+      source_label: 'NREL ComStock 2018 outpatient [S57] modelled, not metered; TECO GSD Jan 2026 [S58]; critical split user/V',
+      existing_genset: { rated_kw: 150, tank_gal: 500, fuel: 'diesel', permit_class: 'emergency_only', install_year: 2009 },
+      duration_h: 72, pv_profile_id: 'fl-tampa-tmy',
+    }, decodeHundredths(TAMPA_REAL_SITE_HUNDREDTHS), decodeHundredths(TAMPA_REAL_CRITICAL_HUNDREDTHS));
     const design = makeDefaultDesign();
     design.pv.kwdc = 400;
     Object.assign(design.bess, { kw: 250, kwh_usable: 1000, kwh_nameplate: 1100 });

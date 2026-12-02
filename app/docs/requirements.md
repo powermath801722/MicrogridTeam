@@ -405,13 +405,13 @@ The user can upload an hourly interval CSV (columns timestamp_lst, site_kw and o
 
 **Priority:** must · **Version:** v1 · **Owner:** data-schema-engineer · **Module:** `src/data/sample-site/` · **Source:** docs/artifacts/README.md; docs/artifacts/site-notes.md
 
-At least 3 selectable synthetic sample sites, each labelled 'SYNTHETIC SAMPLE' on every page of results: Bayview Community Health Center (docs/artifacts load, tariff and notes), plus two others with different load shapes (for example a school and a water-treatment plant) generated deterministically with a documented seed. Each includes load, critical load, tariff, location/eGRID subregion and a golden result hash.
+Exactly 4 selectable sample sites: 3 synthetic fixtures and 1 based on real public data. The synthetic three are Bayview Community Health Center (docs/artifacts load, tariff and notes) plus two others with different load shapes (for example a school and a water-treatment plant) generated deterministically with a documented seed. The fourth, `tampa-outpatient-real`, models its load from NREL ComStock 2018, Hillsborough County outpatient [S57] (docs/artifacts/real/) and uses a real Tampa Electric GSD tariff, January 2026 [S58, S59]; the storm surcharge ending August 2026 is excluded from its modelled energy rate. Each site is labelled with its provenance (synthetic fixture, or real public data). Every results page and every proposal shows the screening banner: "SCREENING ESTIMATE: the load is a sample or a modelled profile, not this facility's own meter data. See the data sources." Each site includes load, critical load, tariff, location/eGRID subregion and a golden result hash.
 
 **Acceptance criteria**
 
 1. Given the app first load, then a user can run a full study from a sample in ≤ 3 clicks with no input.
 2. Given Bayview, then annual load ≈ 1.26 GWh, peak ≈ 291 kW, critical average ≈ 66 kW (±2 %).
-3. Given any sample site, then its proposal carries the words 'synthetic sample, not a real facility'.
+3. Given any of the 4 sample sites, then every results page shows the screening banner and its proposal carries the note "a sample or a modelled profile, not metered data from the facility itself"; neither text contains 'synthetic sample, not a real facility'.
 4. Given the sample files, then they contain no personal data.
 
 #### REQ-DAT-04: Persistence is local only

@@ -34,7 +34,7 @@ function w(code, severity, message, result_key) {
 export const LOAD_TIERS = Object.freeze({
   L1: { tier: 'L1', screening: false, label: 'Utility interval data (hourly, 12 months)' },
   L2: { tier: 'L2', screening: false, label: 'Building automation / submeter data' },
-  synthetic: { tier: 'synthetic', screening: true, label: 'Synthetic sample load (screening estimate)' },
+  synthetic: { tier: 'synthetic', screening: true, label: 'Sample or modelled load, not metered at this site (screening estimate)' },
 });
 
 /** Tier flag. L3/L4 are rejected in v1 (REQ-NEG-02) so they throw. Returns a fresh plain object. */

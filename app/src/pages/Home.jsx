@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import RunStatus from '../components/RunStatus.jsx';
 import { useServices } from '../components/AppState.jsx';
 import { useRunStudy } from '../components/useRunStudy.js';
+import { SYNTHETIC_NOTE } from '../content/disclaimers.js';
 import { APP_NAME, TAGLINE, PRIVACY_COPY, BANNERS } from '../content/ui.js';
 
 export default function Home() {
@@ -48,7 +49,7 @@ export default function Home() {
             <li key={s.id} className="mg-card">
               <h3>{s.label}</h3>
               <p>{s.description}</p>
-              <p className="mg-hint">Building type: {String(s.building_type).replace('_', ' ')}. Synthetic sample, not a real facility.</p>
+              <p className="mg-hint">Building type: {String(s.building_type).replace('_', ' ')}. {SYNTHETIC_NOTE}</p>
               <button type="button" className="mg-primary" onClick={() => runSample(s.id)} disabled={busy} aria-label={`Run study for ${s.label}`}>
                 {running === s.id && busy ? 'Running…' : 'Run this sample'}
               </button>

@@ -65,7 +65,7 @@ Builder tests are in `src/…` next to the module (named by file). QA tests are 
 | ECO-09 | `wave5.test.mjs` (AC1 zero shield + proposal sentence, AC2 taxable shield, AC3 ITC_ELECTIVE_PAY_DC_VERIFY ≥ 1 MWac and absent below / taxable, AC4 default+source); `finance.test.js`, `incentives.test.js`, `src/pages/fixround.test.jsx` (form input) | PASS | D-08 todo converted to the warning test; the rule itself stays unverified [V] (tax advisor) |
 | DAT-01 | `src/pages/Study.test.jsx`, `studyModel.test.js`, `fixround.test.jsx`; smoke (labels) | PARTIAL | keyboard-only completion not automated |
 | DAT-02 | `requirements.test.mjs` (through worker `parse_csv`), `src/engine/load.test.js`, `ingest.test.js`, `worker.test.js` | PARTIAL | AC4 (zero network from file select to results in a browser) not run |
-| DAT-03 | `pipeline.test.mjs` (±2 %), `sample-site.test.js`, smoke | PASS | |
+| DAT-03 | `pipeline.test.mjs` (Bayview ±2 %; AC3 reworded banner/proposal text, old phrase asserted absent; tampa-outpatient-real: annual kWh/peak/critical and hourly values equal docs/artifacts/real CSV, tariff equals GSD JSON, independent bill-before, survival/N-1/warnings), `golden/hashes.test.mjs` (4 pins), `sample-site.test.js`, smoke | PASS | AC3 wording follows the PM's updated requirement; load tier label for the real site is still `synthetic` (modelled) |
 | DAT-04 | none found | GAP | should-priority; owner frontend-engineer |
 | DAT-05 | `wave5.test.mjs` (AC1 single parser static check, AC2 missing hour row-numbered, AC3 15-min averaging, AC4 formula neutralising, AC5 CRITICAL_CLIPPED); `ingest.test.js`, `worker.test.js` | PARTIAL | AC1: `load.js` still exports an unused `parseLoadCsv` (dead code, not reachable from the worker); owner load-resilience-analyst to delete |
 | DASH-01 | `src/charts/Dashboard.test.jsx`, smoke | PASS | |
@@ -124,6 +124,8 @@ Builder tests are in `src/…` next to the module (named by file). QA tests are 
 ## 5. Run log (this run)
 
 Commands: `cd app && npm test`, `cd app && npm run build`, `cd app && node tests/e2e/smoke.mjs` (starts and stops its own `vite preview`). Golden hashes re-pinned after the fix round (reason recorded in `tests/golden/hashes.test.mjs`).
+
+2026-12-02 (Tampa sample): 4th golden pin `tampa-outpatient-real` added after sanity checks (load 795,853.15 kWh, peak 227.36 kW, rate 0.04403, bill-before $94,863.81 = independent gross $95,203.83 less genset-served kWh $340.02, survival 1.0, N-1 0.9112, 8 warnings). Banner/proposal wording tests updated.
 
 ## 6. Conventions
 

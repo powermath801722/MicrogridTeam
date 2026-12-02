@@ -15,7 +15,7 @@ describe('Study questionnaire', () => {
     expect(screen.getByLabelText(/PV size \(kWdc\)/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Fuel tank size \(gal\)/)).toBeInTheDocument();
     expect(screen.getByText(/Load data tier: Synthetic/)).toBeInTheDocument();
-    expect(screen.getByText(/SYNTHETIC SAMPLE/)).toBeInTheDocument();
+    expect(screen.getByText(/SCREENING ESTIMATE: the load is a sample/)).toBeInTheDocument();
     expect(screen.getByLabelText(/I attest that the equipment/)).not.toBeChecked();
     // every input has an accessible name
     for (const el of document.querySelectorAll('main input:not([type=hidden]), main select, main textarea')) {
@@ -146,5 +146,27 @@ describe('Study questionnaire', () => {
     expect(await screen.findByText(/Live solar data could not be retrieved/)).toBeInTheDocument();
     expect(fetchLiveProfile).toHaveBeenCalledTimes(1);
     expect(services.engine.analyze.mock.calls[0][0].pv.live_requested).toBe(true);
+  });
+});
+
+describe('REG tariff hint is data-driven', () => {
+  it('REG illustrative tariff shows the illustrative hint', async () => {
+    renderApp('/study');
+    expect(await screen.findByText(/The sample tariff is illustrative, not a real utility rate/)).toBeInTheDocument();
+  });
+
+  it('REG real Tampa Electric tariff shows its name and says it is a published utility rate', async () => {
+    const { fakeBundle } = await import('../components/test-utils.jsx');
+    const services = makeServices({ getSamples: async () => ({
+      SAMPLE_SITES: [{ id: 'tampa', label: 'Tampa', description: 'd', building_type: 'clinic', synthetic: true }],
+      loadSampleSite: () => { const b = fakeBundle(); b.site.tariff = { ...b.site.tariff, name: 'Tampa Electric GSD (January 2026)', illustrative: false }; return b; },
+    }) });
+    renderApp('/study', services);
+    await screen.findByLabelText(/PV size/);
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText(/Tariff source/), 'simple');
+    await user.selectOptions(screen.getByLabelText(/Tariff source/), 'sample');
+    expect(screen.getByText(/Tariff: Tampa Electric GSD \(January 2026\)\. This is a published utility rate/)).toBeInTheDocument();
+    expect(screen.queryByText(/is illustrative, not a real utility rate/)).toBeNull();
   });
 });
