@@ -157,3 +157,40 @@ describe('testSchedule', () => {
     expect(Array.from(a)).toEqual(Array.from(testSchedule({ calendar: cal, test_hours_per_yr: 100 })));
   });
 });
+
+describe('REG Grace F-07 NFPA 110 class tank hours', () => {
+  // F(150) = 0.0066*150 + 0.068*150 = 11.19 gal/h ; 500 gal -> 44.68 h
+  it('REG F-07 warns when rated-load run hours < Class', () => {
+    const p = makeGensetParams({ ...cfg, nfpa110_class: 72 });
+    const w = gensetWarnings(p).find((x) => x.code === 'GENSET_TANK_BELOW_NFPA110_CLASS');
+    expect(w).toBeTruthy();
+    expect(w.message).toContain('44.7 h');
+    expect(w.message).toContain('PE/AHJ');
+  });
+  it('REG F-07 no warning when class absent or tank sufficient', () => {
+    expect(gensetWarnings(makeGensetParams(cfg))).toEqual([]);
+    expect(gensetWarnings(makeGensetParams({ ...cfg, nfpa110_class: 24 }))).toEqual([]);
+    expect(gensetWarnings(makeGensetParams({ ...cfg, nfpa110_class: 'bogus' }))).toEqual([]);
+  });
+  it('REG F-07 critical-load check: 500 gal at 30 kW = 500/(0.99+2.04)=165 h passes Class 96 though rated fails', () => {
+    const p = makeGensetParams({ ...cfg, nfpa110_class: 96 });
+    const w = gensetWarnings(p, { critical_kw: 60 }).find((x) => x.code === 'GENSET_TANK_BELOW_NFPA110_CLASS');
+    expect(w.message).toContain('rated load');
+    expect(w.message).not.toContain('design critical load');
+    const big = makeGensetParams({ ...cfg, tank_gal: 1000, nfpa110_class: 96 });
+    expect(gensetWarnings(big, { critical_kw: 150 }).length).toBe(1); // 89.4 h at 150 kW
+    expect(gensetWarnings(big, { critical_kw: 60 }).length).toBe(1); // rated still short
+  });
+});
+
+describe('REG Grace F-08 permit wording', () => {
+  it('REG F-08 air permit/run-hours -> air regulator; operating mode -> AHJ', () => {
+    const e = makeGensetParams({ ...cfg, dispatch_mode: 'economic', permit_non_emergency_tier4: true, test_hours_per_yr: 120 });
+    const ws = gensetWarnings(e);
+    const permit = ws.find((x) => x.code === 'PERMIT_AHJ_CONFIRM').message;
+    expect(permit).toMatch(/air regulator/);
+    expect(permit).toMatch(/AHJ/);
+    expect(ws.find((x) => x.code === 'TEST_HOURS_LIMIT').message).toMatch(/air regulator/);
+    expect(runHoursWarnings({ test_hours: 10, non_emergency_hours: 60 }).every((x) => /air regulator/.test(x.message))).toBe(true);
+  });
+});

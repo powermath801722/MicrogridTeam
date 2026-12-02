@@ -30,10 +30,17 @@ function finite(x, path) {
   return x;
 }
 
+// NFPA 110 Class = minimum hours the stored fuel must run the genset (Class 72 -> 72 h). Number or numeric string; else null.
+function parseNfpa110Class(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'string' ? Number(v.trim()) : v;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export function makeGensetParams({
   rated_kw, tank_gal, fuel = 'diesel', f0_gal_per_h_per_kw, f1_gal_per_kwh, min_load_ratio,
   dispatch_mode = 'emergency_only', permit_non_emergency_tier4 = false, spinning_reserve_fraction = 0.10,
-  test_hours_per_yr = 0,
+  test_hours_per_yr = 0, nfpa110_class = null,
 }) {
   for (const [k, v] of [['rated_kw', rated_kw], ['tank_gal', tank_gal], ['f0_gal_per_h_per_kw', f0_gal_per_h_per_kw],
     ['f1_gal_per_kwh', f1_gal_per_kwh], ['min_load_ratio', min_load_ratio],
@@ -56,6 +63,8 @@ export function makeGensetParams({
     throw fail('CONSTRAINT', 'design.genset.dispatch_mode', "economic dispatch requires permit_non_emergency_tier4 = true (REQ-NEG-06)");
   }
   const present = rated_kw > 0;
+  // nfpa110_class: minimum run hours on stored fuel (Class 8/24/48/72/96...); optional user input, status V.
+  const cls = parseNfpa110Class(nfpa110_class);
   return {
     present,
     rated_kw: present ? rated_kw : 0,
@@ -69,6 +78,7 @@ export function makeGensetParams({
     economic_allowed: present && dispatch_mode === 'economic' && permit_non_emergency_tier4 === true,
     spinning_reserve_fraction,
     test_hours_per_yr,
+    nfpa110_class_h: cls,
   };
 }
 
@@ -143,17 +153,43 @@ export function testSchedule({ calendar, test_hours_per_yr }) {
   return out;
 }
 
-/** Static warnings from the genset configuration. */
-export function gensetWarnings(params) {
+/**
+ * Tank run hours at constant output p_kw: H = tank_gal / F(p), F(p) = F0*Y + F1*p [gal/h]. Infinity if burn is 0.
+ */
+export function tankRunHours(params, p_kw) {
+  const f = fuelRateGalPerH(params, p_kw);
+  return f > 0 ? params.tank_gal / f : Infinity;
+}
+
+/**
+ * Static warnings from the genset configuration.
+ * opts.critical_kw (optional): design critical load; the tank is also checked at that output (clamped to [p_min, rated]).
+ * NFPA 110 Class check: H_rated = tank/F(Y) and H_crit = tank/F(P_crit) must each be >= Class hours. Status V.
+ */
+export function gensetWarnings(params, opts = {}) {
   const w = [];
   if (!params.present) return w;
   if (params.economic_allowed) {
     w.push(warn('PERMIT_AHJ_CONFIRM', 'genset',
-      'Genset economic dispatch assumes a non-emergency, Tier 4 permitted engine: permit and AHJ confirmation required; the codes reviewer must confirm.'));
+      'Genset economic dispatch assumes a non-emergency, Tier 4 permitted engine. The air permit and the engine tier are for the air regulator to confirm; whether non-emergency operation is allowed at the site is for the AHJ to confirm. The codes reviewer must also confirm.'));
   }
   if (params.test_hours_per_yr > GENSET_LIMITS.maintenance_total_h_per_yr) {
     w.push(warn('TEST_HOURS_LIMIT', 'genset',
-      `Genset test hours (${params.test_hours_per_yr} h/yr) exceed the 100 h/yr maintenance and readiness limit of 40 CFR 60 Subpart IIII [S35].`));
+      `Genset test hours (${params.test_hours_per_yr} h/yr) exceed the 100 h/yr maintenance and readiness limit of 40 CFR 60 Subpart IIII [S35]. The air regulator sets and enforces run-hour limits; confirm with the air permit.`));
+  }
+  const cls = params.nfpa110_class_h;
+  if (cls) {
+    const checks = [['rated load', params.rated_kw]];
+    const pc = opts.critical_kw;
+    if (typeof pc === 'number' && Number.isFinite(pc) && pc > 0) {
+      checks.push(['design critical load', Math.min(params.rated_kw, Math.max(pc, params.p_min_kw))]);
+    }
+    const short = checks.map(([label, p]) => ({ label, p, h: tankRunHours(params, p) })).filter((c) => c.h < cls);
+    if (short.length) {
+      const detail = short.map((c) => `${c.h.toFixed(1)} h at ${c.label} (${c.p.toFixed(0)} kW)`).join('; ');
+      w.push(warn('GENSET_TANK_BELOW_NFPA110_CLASS', 'genset',
+        `Genset tank (${params.tank_gal} gal) runs ${detail}, below the NFPA 110 Class ${cls} minimum of ${cls} h on stored fuel (status V, unverified). Confirm with PE/AHJ.`));
+    }
   }
   return w;
 }
@@ -163,11 +199,11 @@ export function runHoursWarnings({ test_hours, non_emergency_hours = 0 }) {
   const w = [];
   if (test_hours + non_emergency_hours > GENSET_LIMITS.maintenance_total_h_per_yr) {
     w.push(warn('TEST_HOURS_LIMIT', 'genset',
-      `Genset non-emergency run hours (${test_hours + non_emergency_hours} h/yr) exceed the 100 h/yr limit [S35].`));
+      `Genset non-emergency run hours (${test_hours + non_emergency_hours} h/yr) exceed the 100 h/yr limit [S35]; the air regulator governs run-hour limits.`));
   }
   if (non_emergency_hours > GENSET_LIMITS.non_emergency_h_per_yr) {
     w.push(warn('NON_EMERGENCY_HOURS_LIMIT', 'genset',
-      `Genset non-emergency hours (${non_emergency_hours} h/yr) exceed the 50 h/yr limit [S35].`));
+      `Genset non-emergency hours (${non_emergency_hours} h/yr) exceed the 50 h/yr limit [S35]; the air regulator governs run-hour limits.`));
   }
   return w;
 }
