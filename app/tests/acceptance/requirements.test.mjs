@@ -5,7 +5,7 @@ import { loadSampleSite } from '../../src/data/sample-site/index.js';
 import { runAnalysis } from '../../src/engine/index.js';
 import { q } from '../../src/engine/schema.js';
 import { DEFAULTS } from '../../src/data/defaults.js';
-import { parseLoadCsv } from '../../src/engine/load.js';
+import { handleMessage } from '../../src/engine/worker.js';
 import { importTariffFile } from '../../src/engine/schema.js';
 
 const opts = { include_hourly: false };
@@ -138,11 +138,20 @@ describe('REQ-ECO-06 finance outputs', () => {
 });
 
 describe('REQ-ECO-07 emissions through the pipeline', () => {
-  it('AC2/AC3: both labelled methods; net < avoided by on-site CO2', () => {
+  it('AC2/AC3: both labelled methods; net = avoided - on-site delta (after - before baseline test runs)', () => {
     const r = run('bayview-clinic');
     expect(r.emissions.location_based.method_label).toBe('Location-based (eGRID total output)');
     expect(r.emissions.avoided.method_label).toBe('Estimated avoided (eGRID non-baseload)');
-    expect(r.emissions.net_reduction_kg_co2e).toBeCloseTo(r.emissions.avoided.avoided_kg_co2e - r.emissions.onsite_combustion_kg_co2, 6);
+    const e = r.emissions;
+    expect(e.onsite_delta_kg_co2).toBeCloseTo(e.onsite_after_kg_co2 - e.onsite_before_kg_co2, 6);
+    expect(e.net_reduction_kg_co2e).toBeCloseTo(e.avoided.avoided_kg_co2e - e.onsite_delta_kg_co2, 6);
+  });
+  it('Ruth F-5: a do-nothing genset change (same test-run fuel before and after) gives net = avoided and no NET_EMISSIONS_INCREASE', () => {
+    const r = run('bayview-clinic');
+    expect(r.emissions.onsite_before_kg_co2).toBeGreaterThan(0);          // the baseline test runs are counted
+    expect(r.emissions.onsite_delta_kg_co2).toBeCloseTo(0, 6);
+    expect(r.emissions.net_reduction_kg_co2e).toBeCloseTo(r.emissions.avoided.avoided_kg_co2e, 6);
+    expect(codes(r)).not.toContain('NET_EMISSIONS_INCREASE');
   });
   it('AC4: a missing eGRID subregion blocks the study', () => {
     const r = run('bayview-clinic', (s) => { s.site.location.egrid_subregion = ''; });
@@ -166,42 +175,44 @@ describe('REQ-ENG-10 more battery never raises billed demand (monotone) [harbor-
   });
 });
 
-describe('REQ-DAT-02 CSV ingestion (production path: worker.js -> load.js parseLoadCsv)', () => {
+describe('REQ-DAT-02 CSV ingestion (production path: worker parse_csv -> ingest/parseIntervalCsv, strict; decision D2)', () => {
   // timestamps are consecutive hours of a calendar year in the "YYYY-MM-DD HH:MM" format of docs/artifacts/sample-site-load-8760.csv
   const stamp = (year, h) => { const d = new Date(Date.UTC(year, 0, 1, h)); return d.toISOString().slice(0, 16).replace('T', ' '); };
   const mkRows = (year, n) => Array.from({ length: n }, (_, h) => `${stamp(year, h)},${100 + (h % 24)}`);
   const mk = (rows, header = 'timestamp_lst,site_kw') => header + '\n' + rows.join('\n');
   const good = mkRows(2025, 8760);
-  it('AC1: valid 8,760-row CSV loads', () => { const r = parseLoadCsv(mk(good)); expect(r.ok, JSON.stringify(r.errors)).toBe(true); expect(r.site_kw).toHaveLength(8760); });
+  // go through the real worker message path, as the UI does
+  const parse = (text, byte_length) => { let out; handleMessage({ type: 'parse_csv', id: 'q', text, byte_length }, (m) => { out = m; }); expect(out.type).toBe('csv'); return out.parsed; };
+  it('AC1: valid 8,760-row CSV loads', () => { const r = parse(mk(good)); expect(r.ok, JSON.stringify(r.errors)).toBe(true); expect(r.site_kw).toHaveLength(8760); });
   it('AC2: non-numeric value at data row 4,321 names row 4,321 and fails', () => {
     const bad = good.slice(); bad[4320] = `${stamp(2025, 4320)},abc`;
-    const r = parseLoadCsv(mk(bad));
+    const r = parse(mk(bad));
     expect(r.ok).toBe(false);
     expect(r.errors[0].row).toBe(4321);
   });
   it('AC3: > 10 MB is rejected before parsing', () => {
-    const r = parseLoadCsv('x', { byte_length: 10 * 1024 * 1024 + 1 });
+    const r = parse('x', 10 * 1024 * 1024 + 1);
     expect(r.ok).toBe(false); expect(r.errors[0].code).toBe('CSV_TOO_LARGE');
   });
-  it('negative values are a hard failure', () => { const bad = good.slice(); bad[10] = `${stamp(2025, 10)},-5`; expect(parseLoadCsv(mk(bad)).ok).toBe(false); });
-  it('NaN text is a hard failure, never coerced', () => { const bad = good.slice(); bad[7] = `${stamp(2025, 7)},NaN`; expect(parseLoadCsv(mk(bad)).ok).toBe(false); });
-  it('wrong row count (8,000) is rejected', () => { expect(parseLoadCsv(mk(good.slice(0, 8000))).ok).toBe(false); });
-  it('headers are case-insensitive', () => { expect(parseLoadCsv(mk(good, 'Timestamp_LST,SITE_KW')).ok).toBe(true); });
+  it('negative values are a hard failure', () => { const bad = good.slice(); bad[10] = `${stamp(2025, 10)},-5`; expect(parse(mk(bad)).ok).toBe(false); });
+  it('NaN text is a hard failure, never coerced', () => { const bad = good.slice(); bad[7] = `${stamp(2025, 7)},NaN`; expect(parse(mk(bad)).ok).toBe(false); });
+  it('wrong row count (8,000) is rejected', () => { expect(parse(mk(good.slice(0, 8000))).ok).toBe(false); });
+  it('headers are case-insensitive', () => { expect(parse(mk(good, 'Timestamp_LST,SITE_KW')).ok).toBe(true); });
   it('critical_kw column is optional and read when present', () => {
-    const r = parseLoadCsv('timestamp_lst,site_kw,critical_kw\n' + good.map((x) => x + ',50').join('\n'));
-    expect(r.ok).toBe(true); expect(r.critical_kw[0]).toBe(50);
+    const r = parse('timestamp_lst,site_kw,critical_kw\n' + good.map((x) => x + ',50').join('\n'));
+    expect(r.ok, JSON.stringify(r.errors)).toBe(true); expect(r.critical_kw[0]).toBe(50);
   });
   it('leap year (8,784 rows): Feb 29 dropped with a warning, 8,760 values returned', () => {
-    const r = parseLoadCsv(mk(mkRows(2024, 8784)));
+    const r = parse(mk(mkRows(2024, 8784)));
     expect(r.ok, JSON.stringify(r.errors)).toBe(true);
     expect(r.dropped_feb29).toBe(true); expect(r.warnings.length).toBeGreaterThan(0); expect(r.site_kw).toHaveLength(8760);
   });
   it('a 3-hour gap is a hard failure in the production parser (REQ-DAT-02: gap values are hard failures)', () => {
     const rows = good.slice(0, 100).concat(good.slice(103));
-    expect(parseLoadCsv(mk(rows)).ok).toBe(false);
+    expect(parse(mk(rows)).ok).toBe(false);
   });
   it('formula-injection cells are not evaluated: "=1+1" in a value cell is rejected as non-numeric', () => {
-    const bad = good.slice(); bad[5] = `${stamp(2025, 5)},=1+1`; expect(parseLoadCsv(mk(bad)).ok).toBe(false);
+    const bad = good.slice(); bad[5] = `${stamp(2025, 5)},=1+1`; expect(parse(mk(bad)).ok).toBe(false);
   });
 });
 
@@ -221,9 +232,7 @@ describe('REQ-ECO-02 tariff validation', () => {
   });
 });
 
-describe('Known gaps from wave-3 reports (documented as TODO so they stay visible)', () => {
-  it.todo('REQ-ENG-07: spinning_reserve_fraction (10 % of load) is not enforced in islanded hours (load-resilience-analyst, dispatch-optimization-engineer)');
-  it.todo('Finance: elective-pay domestic-content haircut for tax-exempt owners not modelled (economics-finance-analyst, HIGH per wave-3)');
+describe('Known gaps (documented as TODO so they stay visible; D-07 spinning reserve is deferred to v2 per REQ-ENG-07)', () => {
   it.todo('Domestic-content adder: statute +2 pp at 6 % base vs docs/07 "+10 pp" (conflict, tier 3; tax advisor to confirm)');
   it.todo('Browser timing of runAnalysis and sizing search (3 s budget REQ-ENG-13 AC1) is not asserted in vitest; see smoke.mjs dashboard timing');
 });

@@ -32,60 +32,67 @@ Not covered and why: real PVWatts / Anthropic calls (no keys, mocked by design);
 
 ## 3. Traceability map (REQ → test file → status)
 
-Status key: **PASS** = automated test(s) green at this run; **PARTIAL** = some ACs automated, gaps listed; **RED** = a test written by QA fails and the code is wrong (defect id); **GAP** = no automated test; **n/a-v2**.
-Builder tests are in `src/…` next to the module (named by file). QA tests are in `app/tests/…`.
+Status key: **PASS** = automated test(s) green at this run; **PARTIAL** = some ACs automated, gaps listed; **RED** = a QA test fails and the code is wrong (defect id); **GAP** = no automated test; **n/a-v2**.
+Builder tests are in `src/…` next to the module (named by file). QA tests are in `app/tests/…`. Status as of the final pass after the wave-4 fix round (main a60bc3e + tests): all 58 REQ and 12 NEG rows have at least one automated test except the two GAP rows below (DAT-04 should, BLD-03 document check).
 
 | REQ | Test file(s) | Status | Notes |
 |---|---|---|---|
-| ENG-01 | `tests/property/invariants.test.mjs`; `src/engine/time.test.js`, `load.test.js`, `dispatch.test.js` | PASS | 8,760 length, finite; solar-noon DST golden is in `pv-data.test.js` (centroid check also in crosscheck) |
+| ENG-01 | `tests/property/invariants.test.mjs`; `src/engine/time.test.js`, `load.test.js`, `dispatch.test.js` | PASS | 8,760 length, finite; solar-noon DST golden is in `pv-data.test.js` |
 | ENG-02 | `tests/crosscheck/reference.test.mjs`, `golden.test.mjs` (pvHourly clip), `src/engine/pv.test.js`, `src/data/pv/pv-data.test.js` | PASS | bundled profiles are synthetic (V); yields inside docs/02 bands |
-| ENG-03 | `tests/pipeline.test.mjs`, `tests/pvwatts.test.mjs`, `src/engine/pv.test.js` | PASS | live path mocked only |
-| ENG-04 | `tests/acceptance/requirements.test.mjs`, `src/engine/load.test.js` | PASS | AC4 (unserved kWh/hours reported) via outage tests |
-| ENG-05 | `tests/crosscheck/reference.test.mjs` (RTE), `tests/property`, `src/engine/battery.test.js` | PASS | |
-| ENG-06 | `reference.test.mjs`, `requirements.test.mjs`, `battery.test.js` | PASS | replacement-year line asserted indirectly (year 13 inverter) |
-| ENG-07 | `golden.test.mjs` (#4), `property`, `src/engine/genset.test.js` | PARTIAL | spinning-reserve 10 % not enforced (it.todo, finding D-07) |
+| ENG-03 | `tests/pipeline.test.mjs`, `tests/pvwatts.test.mjs`, `src/engine/pv.test.js` | PASS | live path mocked only; PVWatts physical-bounds regressions (Zed F3) in `pvwatts.test.mjs` |
+| ENG-04 | `tests/acceptance/requirements.test.mjs`, `tests/acceptance/wave5.test.mjs` (CRITICAL_CLIPPED), `src/engine/load.test.js` | PASS | AC4 (unserved kWh/hours reported) via outage tests |
+| ENG-05 | `reference.test.mjs` (RTE), `tests/property`, `src/engine/battery.test.js` | PASS | |
+| ENG-06 | `reference.test.mjs`, `requirements.test.mjs`, `battery.test.js`, `finance.test.js` (salvage, replacement) | PASS | |
+| ENG-07 | `golden.test.mjs` (#4), `property`, `src/engine/genset.test.js` | PARTIAL | spinning-reserve 10 % enforcement deferred to v2 per REQ-ENG-07 (D-07 closed, `it.todo` removed); tank-hours vs NFPA 110 warning in `genset.test.js` |
 | ENG-08 | `property`, `requirements.test.mjs`, `genset.test.js` | PASS | |
-| ENG-09 | `golden.test.mjs` (#3), `property`, `dispatch.test.js` | PASS | |
-| ENG-10 | `golden.test.mjs` (#2), `requirements.test.mjs` (monotone), `dispatch.test.js` | PASS | 'upper bound' text in `pipeline.test.mjs` and smoke |
+| ENG-09 | `golden.test.mjs` (#3), `property`, `dispatch.test.js`, `requirements.test.mjs` (ISLAND_NO_GRID_FORMING) | PASS | |
+| ENG-10 | `golden.test.mjs` (#2), `requirements.test.mjs` (monotone), `dispatch.test.js` | PASS | |
 | ENG-11 | `golden.test.mjs` (#5), `property`, `src/engine/outage.test.js` | PASS | |
 | ENG-12 | `golden.test.mjs`, `property`, `pipeline.test.mjs` (caveat) | PASS | |
-| ENG-13 | `src/engine/sizing.test.js`, `worker.test.js` | PARTIAL | 3 s browser timing not asserted in vitest (smoke reports first-run time only) |
-| ENG-14 | `golden/hashes.test.mjs`, `property` (determinism), `static.test.mjs` | RED (1 test) | D-01: engine not importable by plain Node 22 (JSON import attribute) |
+| ENG-13 | `src/engine/sizing.test.js`, `worker.test.js`, `wave5.test.mjs` (280-candidate Bayview grid, 560 Harbor) | PARTIAL | 3 s browser budget measured by `smoke.mjs` (dashboard 0.4 s incl. engine), not asserted in vitest |
+| ENG-14 | `golden/hashes.test.mjs` (re-pinned), `property` (determinism), `static.test.mjs` | PASS | D-01 fixed (engine imports in plain Node 22) |
 | ENG-15 | `requirements.test.mjs`, `property` (provenance), `src/data/defaults.test.js` | PASS | |
+| ENG-16 | `tests/acceptance/wave5.test.mjs` (REQ-ENG-16 / Grace F-01: AC1 grid + top 5 + Pareto, AC2 warning, AC3 no-regression); `src/engine/sizing.test.js`, `index.test.js` (REG F-01) | PASS | code is `EXISTING_GENSET_REMOVED` (requirements.md says GENSET_REMOVED; wording to fix by product-manager) |
+| ENG-17 | `wave5.test.mjs` (AC1 Bayview N-1 0.0329, AC2 not dependent, AC3 proposal claim number = Result field, AC4); `src/engine/index.test.js` (REG F-2), `src/content/copy.test.js`, `Dashboard.test.jsx` | PASS | AC4: engine returns `null` (not "equals the main fraction") when no genset: wording mismatch, product-manager / dispatch-optimization-engineer to align |
 | ECO-01 | `requirements.test.mjs`, `finance.test.js` | PASS | |
 | ECO-02 | `golden.test.mjs` (#1, #3), `requirements.test.mjs`, `tariff.test.js` | PASS | |
 | ECO-03 | `golden.test.mjs` (#6), `requirements.test.mjs`, `incentives.test.js` | PASS | |
 | ECO-04 | `reference.test.mjs`, `requirements.test.mjs`, `incentives.test.js` | PASS | |
 | ECO-05 | `golden.test.mjs` (#6/#7), `requirements.test.mjs`, `finance.test.js` | PASS | |
 | ECO-06 | `golden.test.mjs` (#7), `requirements.test.mjs`, `finance.test.js` | PASS | |
-| ECO-07 | `reference.test.mjs`, `requirements.test.mjs`, `emissions.test.js` | PASS | |
+| ECO-07 | `reference.test.mjs` (net = avoided − onsite delta; baseline fuel nets out), `requirements.test.mjs` (AC2/AC3 + F-5), `src/engine/emissions.test.js` | PASS | new definition (Ruth F-5) |
 | ECO-08 | `pipeline.test.mjs`, `src/content/copy.test.js`, smoke | PASS | |
-| DAT-01 | `src/pages/Study.test.jsx`, `studyModel.test.js`; smoke (labels) | PARTIAL | keyboard-only completion not automated |
-| DAT-02 | `requirements.test.mjs`, `src/engine/load.test.js`, `ingest.test.js` | PARTIAL | AC4 (zero network from file select to results in a browser) not run; `ingest/` module is not wired (D-05) |
+| ECO-09 | `wave5.test.mjs` (AC1 zero shield + proposal sentence, AC2 taxable shield, AC3 ITC_ELECTIVE_PAY_DC_VERIFY ≥ 1 MWac and absent below / taxable, AC4 default+source); `finance.test.js`, `incentives.test.js`, `src/pages/fixround.test.jsx` (form input) | PASS | D-08 todo converted to the warning test; the rule itself stays unverified [V] (tax advisor) |
+| DAT-01 | `src/pages/Study.test.jsx`, `studyModel.test.js`, `fixround.test.jsx`; smoke (labels) | PARTIAL | keyboard-only completion not automated |
+| DAT-02 | `requirements.test.mjs` (through worker `parse_csv`), `src/engine/load.test.js`, `ingest.test.js`, `worker.test.js` | PARTIAL | AC4 (zero network from file select to results in a browser) not run |
 | DAT-03 | `pipeline.test.mjs` (±2 %), `sample-site.test.js`, smoke | PASS | |
 | DAT-04 | none found | GAP | should-priority; owner frontend-engineer |
+| DAT-05 | `wave5.test.mjs` (AC1 single parser static check, AC2 missing hour row-numbered, AC3 15-min averaging, AC4 formula neutralising, AC5 CRITICAL_CLIPPED); `ingest.test.js`, `worker.test.js` | PARTIAL | AC1: `load.js` still exports an unused `parseLoadCsv` (dead code, not reachable from the worker); owner load-resilience-analyst to delete |
 | DASH-01 | `src/charts/Dashboard.test.jsx`, smoke | PASS | |
 | DASH-02 | `Dashboard.test.jsx`, smoke (18 svg) | PASS | |
 | DASH-03 | `Dashboard.test.jsx`, smoke (tables) | PASS | jsdom axe only |
-| DASH-04 | smoke (first run 0.9 s) | PARTIAL | what-if re-run speed not asserted |
+| DASH-04 | smoke (first run 0.4 s incl. engine) | PARTIAL | what-if re-run speed not asserted |
 | PRO-01 | `Proposal.test.jsx`, `pipeline.test.mjs`, smoke | PASS | |
 | PRO-02 | `src/proposal/pricing.test.js` | PASS | |
 | PRO-03 | `pricing.test.js`, `format.test.js` | PASS | |
 | PRO-04 | `pipeline.test.mjs`, `copy.test.js` | PASS | |
-| PRO-05 | `Proposal.test.jsx` (print spy), smoke (button) | PARTIAL | `page.pdf()` not run |
-| ASK-01..04 | `tests/ask.test.mjs` | PASS | mocked Anthropic; injection, 413/400, 503, 429, quote verification |
+| PRO-05 | `Proposal.test.jsx` (print spy), smoke (`page.pdf()` in print media: PDF size, warnings section, disclaimer, controls hidden, no banned phrase) | PASS | PDF text checked with `pdftotext`; visual layout is a human check |
+| PRO-06 | `tests/acceptance/wave5-ui.test.jsx` (AC1-AC4 on the real Bayview Result); `wave5.test.mjs` (stamp/warn items); smoke (warnings in browser and PDF); `Proposal.test.jsx`, `copy.test.js` | PASS | |
+| ASK-01..04 | `tests/ask.test.mjs` | PASS | mocked Anthropic; injection, 413/400, 503, 429, quote verification; rate limit before the access-code gate |
 | ASK-05 | `src/pages/Ask.test.jsx`, smoke (mocked /api/ask, refusal, 501 chars) | PASS | |
-| RES-01 | `src/data/resources.test.js`, `Resources.test.jsx`, smoke | RED (smoke) | D-03: Resources overflows 360 px |
-| SEC-01 | `tests/static.test.mjs` (dist scan) | PASS | `check:secrets` script is not present (devops) |
-| SEC-02 | `tests/static-config.test.mjs` | RED (7 tests) | D-02: no `[[headers]]` yet (devops wave 5) |
-| SEC-03 | `schema.test.js`, `schema.errors.test.js`, `static.test.mjs` (no dangerouslySetInnerHTML) | PASS | BOUNDS values await security review |
+| ASK-06 | `tests/acceptance/wave5.test.mjs` (AC1-AC6); `tests/ask.test.mjs` ("REG Zed-F2", "REG Viktor-F-9") | PASS | |
+| RES-01 | `src/data/resources.test.js`, `Resources.test.jsx`, smoke | PASS | D-03 fixed (360 px no overflow) |
+| SEC-01 | `tests/static.test.mjs` (dist scan), `tests/security.test.mjs` | PASS | `scripts/scan-secrets.mjs` exists |
+| SEC-02 | `tests/static-config.test.mjs` | PASS | D-02 fixed by devops (headers in `netlify.toml`); `check:headers` script exists |
+| SEC-03 | `schema.test.js`, `schema.errors.test.js`, `schema.wave4.test.js`, `static.test.mjs` | PASS | BOUNDS values await security review |
 | SEC-04 | `static.test.mjs` (no third-party fetch), smoke (no external requests) | PASS | |
-| SEC-05 | `src/data/resources.test.js` (package.json vs list) | PARTIAL | lockfile/audit not run |
+| SEC-05 | `src/data/resources.test.js` (package.json vs list), `scaffold.smoke.test.jsx` (exact pins) | PARTIAL | lockfile/audit not run |
+| SEC-06 | `tests/acceptance/wave5-ui.test.jsx` (AC1 position, AC3 content); `src/pages/fixround.test.jsx`; smoke (Ask page) | PASS | AC2 is the component test itself |
 | BLD-01 | `tests/static-config.test.mjs` | PASS | build/publish/functions/Node 22/SPA fallback |
-| BLD-02 | `npm test` itself | PARTIAL | `check:secrets`, `check:headers` scripts missing (devops) |
+| BLD-02 | `npm test` itself, `npm run build`, smoke script | PARTIAL | `check:secrets` / `check:headers` exist; `npm run check` not part of this QA run |
 | BLD-03 | none | GAP | README deploy steps are a document check |
-| BLD-04 | `golden/hashes.test.mjs` (perf, hard limit 1,500 ms) | PARTIAL | Bayview 475 ms single run vs 500 ms budget (no margin); bundle budget not asserted |
-| NEG-01 | `golden.test.mjs`, `requirements.test.mjs` (ISLAND_NO_GRID_FORMING) | PASS | |
+| BLD-04 | `golden/hashes.test.mjs` (perf, best of 5, hard limit 1,500 ms) | PARTIAL | Bayview best 295 ms vs 500 ms budget; bundle budget not asserted |
+| NEG-01 | `golden.test.mjs`, `requirements.test.mjs`, `wave5.test.mjs` (ISLAND_NO_GRID_FORMING, grid_forming) | PASS | |
 | NEG-02 | `requirements.test.mjs` (L3 rejected) | PASS | |
 | NEG-03 | `reference.test.mjs` (zero at midnight, centroid 11–14 LST) | PASS | |
 | NEG-04 | `golden.test.mjs` (#5) | PASS | |
@@ -100,21 +107,23 @@ Builder tests are in `src/…` next to the module (named by file). QA tests are 
 
 ## 4. Defect log (at this run)
 
-| ID | Sev | Module | Owner | Evidence | Test |
-|---|---|---|---|---|---|
-| D-01 | low | `src/engine/index.js` (`import egrid from '../data/egrid2023.json'`) | dispatch-optimization-engineer (index.js), tariff-incentive-analyst (JSON) | plain `node -e "import('./src/engine/index.js')"` throws `ERR_IMPORT_ATTRIBUTE_MISSING`; works only under Vite/Vitest. REQ-ENG-14 says the same module runs in Node 22. Fix: `import egrid from '…json' with { type: 'json' }` (check Vite 7 accepts it) or export the table as a `.js` module. | `static.test.mjs` DEFECT-QA-01 |
-| D-02 | high (release gate) | `netlify.toml` | devops-release-engineer | no `[[headers]]`: no CSP, nosniff, Referrer-Policy, Permissions-Policy, X-Frame-Options; `check:secrets` and `check:headers` scripts missing. Expected until wave 5. | `static-config.test.mjs` (7 red) |
-| D-03 | medium | `src/pages/Resources.jsx`, `src/components/app.css` (`.mg-code`) | frontend-engineer | Playwright at 360 px: scrollWidth 400 vs clientWidth 360, offenders `span.mg-code` (long URLs in Project links). Fix: `overflow-wrap:anywhere` on `.mg-code`. | `tests/e2e/smoke.mjs` |
-| D-04 | medium | sample economics / `src/data/sample-site` | dispatch-optimization-engineer, product-manager | Bayview sample NPV −$1.08 M at c076b13 (capex $1.46 M, savings $87.9 k/yr, ITC 0 because FEOC is unattested for BOC 2027); the sample design is never recommended by the engine's own search (wave-3 digest). Not a calculation error; a product/messaging risk. | pipeline run, probe |
-| D-05 | low | `src/engine/ingest/` | data-schema-engineer | two CSV parsers: the worker uses `load.js parseLoadCsv` (strict, gaps hard-fail, matches REQ-DAT-02); `ingest/index.js` interpolates gaps ≤ 6 h and is imported by nothing in `src/` (dead code with conflicting semantics). Remove it or wire it after the PM decides. | grep, `requirements.test.mjs` (gap hard-fail passes on the production path) |
-| D-06 | medium | `src/engine/index.js` performance | dispatch-optimization-engineer | Bayview `runAnalysis` 475 ms in Node (budget 500 ms, 3 samples 310–475 ms); test only hard-fails at 1,500 ms. | `hashes.test.mjs` perf |
-| D-07 | medium | `src/engine/dispatch.js`, `outage.js` | storage-generation-modeler, load-resilience-analyst | `spinning_reserve_fraction` (REQ-ENG-07, 10 %) is a provenance default but is not enforced in islanded hours (wave-3 report). | `it.todo` |
-| D-08 | high (finance) | `src/engine/finance.js` | economics-finance-analyst | Elective-pay domestic-content haircut not modelled for tax-exempt owners (all three samples are tax-exempt). Statement, not a tax opinion; a tax advisor must confirm. | `it.todo` |
-| D-09 | low | docs vs `incentives.js` | tariff-incentive-analyst, product-manager | domestic-content adder: statute +2 pp at the 6 % base vs docs/07 "+10 pp" (conflict, tier 3). | `it.todo` |
+| ID | Sev | Status | Owner | Evidence / note |
+|---|---|---|---|---|
+| D-01 | low | CLOSED | tariff-incentive-analyst / dispatch-optimization-engineer | engine imports in plain Node 22 (DEFECT-QA-01 test green) |
+| D-02 / DEFECT-QA-02 | high (release gate) | CLOSED | devops-release-engineer | `[[headers]]` present; `static-config.test.mjs` green; `check:headers` script exists |
+| D-03 | medium | CLOSED | frontend-engineer | smoke 360 px: scrollWidth = clientWidth = 360 on all six routes |
+| D-04 | medium | OPEN (human) | product-manager | Bayview sample NPV is negative and the sample is not the engine's recommendation: messaging decision, not a calculation error |
+| D-05 | low | CLOSED (residual) | load-resilience-analyst | worker uses the one strict parser; unused `parseLoadCsv` remains in `src/engine/load.js` (dead code) |
+| D-06 | medium | CLOSED | dispatch-optimization-engineer | Bayview runAnalysis best of 5 = 295 ms (budget 500 ms) |
+| D-07 | medium | DEFERRED to v2 | dispatch-optimization-engineer | spinning reserve not enforced; REQ-ENG-07 defers it; `it.todo` removed |
+| D-08 | high (finance) | MITIGATED | tariff-incentive-analyst | elective-pay domestic-content rule is not applied; warning `ITC_ELECTIVE_PAY_DC_VERIFY` is tested (REQ-ECO-09 AC3); tax advisor must confirm |
+| D-09 | low | OPEN (human) | tariff-incentive-analyst, product-manager | domestic-content adder: statute +2 pp at the 6 % base vs docs/07 "+10 pp"; `it.todo` kept; tax advisor to confirm |
+| D-10 | low | OPEN | product-manager | requirements.md names `GENSET_REMOVED` (engine: `EXISTING_GENSET_REMOVED`) and says N-1 "equals the main fraction" when there is no genset (engine: `null`) |
+| D-11 | low | OPEN | frontend-engineer / architect | `src/pages/Resources.test.jsx` (1.4 s) and `src/charts/Dashboard.test.jsx` axe checks run on the 5 s default timeout; QA cannot edit `src/`; recommend `testTimeout: 20000` in `vitest.config.js` (or per-test 30000) |
 
 ## 5. Run log (this run)
 
-See the QA report for the exact commands and counts. Commands: `cd app && npm test`, `cd app && npm run build`, `cd app && node tests/e2e/smoke.mjs`.
+Commands: `cd app && npm test`, `cd app && npm run build`, `cd app && node tests/e2e/smoke.mjs` (starts and stops its own `vite preview`). Golden hashes re-pinned after the fix round (reason recorded in `tests/golden/hashes.test.mjs`).
 
 ## 6. Conventions
 

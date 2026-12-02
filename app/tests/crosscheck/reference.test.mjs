@@ -139,10 +139,21 @@ describe('eGRID2023 and unit conversions [S31 H, S56 H]', () => {
     close(e.avoided.avoided_kg_co2e, 4e5 * nb, 1e-6);
     close(e.avoided.avoided_kg_co2e, 178606.5, 0.1);
     close(e.onsite_combustion_kg_co2, 1020, 1e-9);
+    close(e.onsite_before_kg_co2, 0, 1e-12); close(e.onsite_after_kg_co2, 1020, 1e-9); close(e.onsite_delta_kg_co2, 1020, 1e-9);
+    close(e.net_reduction_kg_co2e, e.avoided.avoided_kg_co2e - e.onsite_delta_kg_co2, 1e-9); // wave-4 definition: net = avoided - (after - before)
     close(e.net_reduction_kg_co2e, e.avoided.avoided_kg_co2e - 1020, 1e-9);
-    expect(e.net_reduction_kg_co2e).toBeLessThan(e.avoided.avoided_kg_co2e);   // REQ-ECO-07 AC3
+    expect(e.net_reduction_kg_co2e).toBeLessThan(e.avoided.avoided_kg_co2e);   // REQ-ECO-07 AC3 (extra on-site CO2)
     expect(e.location_based.method_label).toBe('Location-based (eGRID total output)');
     expect(e.avoided.method_label).toBe('Estimated avoided (eGRID non-baseload)');
+  });
+  it('Ruth F-5: baseline test-run fuel nets out: same genset fuel before and after gives net = avoided; less fuel after gives net > avoided', () => {
+    const base = { egrid, subregion: 'FRCC', import_kwh_before: 1e6, import_kwh_after: 6e5, export_kwh: 0, diesel_kg_co2_per_gal: 10.2 };
+    const same = computeEmissions({ ...base, genset_fuel_gal: 100, genset_fuel_gal_before: 100 });
+    close(same.onsite_delta_kg_co2, 0, 1e-9); close(same.net_reduction_kg_co2e, same.avoided.avoided_kg_co2e, 1e-9);
+    const less = computeEmissions({ ...base, genset_fuel_gal: 40, genset_fuel_gal_before: 100 });
+    close(less.onsite_delta_kg_co2, -612, 1e-9); close(less.net_reduction_kg_co2e, less.avoided.avoided_kg_co2e + 612, 1e-9);
+    const none = computeEmissions({ ...base });
+    close(none.net_reduction_kg_co2e, none.avoided.avoided_kg_co2e, 1e-9); // a do-nothing genset change never lowers the net
   });
   it('diesel 10.2 kg CO2/gal [S56 H]: galToKgCo2(1) = 10.2', () => close(galToKgCo2(1), 10.2, 1e-12));
   it('missing or unknown subregion is an error, never a silent average (REQ-ECO-07 AC4)', () => {

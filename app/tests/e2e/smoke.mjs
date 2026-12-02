@@ -6,6 +6,8 @@
 import { createRequire } from 'node:module';
 import { execSync, spawn } from 'node:child_process';
 import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -86,6 +88,26 @@ try {
   check('proposal: ITC deadline / tax advisor wording present', /tax advisor|placed in service/.test(prop));
   check('proposal: price line shows rounding and markup disclosure', /markup|contingency|rounded/.test(prop));
   check('proposal: print button exists', (await page.getByRole('button', { name: /print|pdf/i }).count()) > 0);
+  check('proposal: warnings section lists the genset single-point-of-failure warning (REQ-PRO-06)', prop.includes('warnings and limitations') && prop.includes('genset_single_point_of_failure'));
+  // REQ-PRO-05 / PRO-06 AC4: print output via page.pdf() (print media) keeps the warnings section and the disclaimer, and drops the controls.
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-pdf-'));
+    const file = path.join(dir, 'proposal.pdf');
+    try {
+      await page.emulateMedia({ media: 'print' });
+      await page.pdf({ path: file, format: 'Letter', printBackground: true });
+      const size = fs.statSync(file).size;
+      check('print: page.pdf() produced a non-trivial PDF', size > 10000, `bytes=${size}`);
+      let txt = '';
+      try { txt = execSync(`pdftotext -layout "${file}" -`, { encoding: 'utf8' }).toLowerCase(); } catch { txt = ''; }
+      if (txt) {
+        check('print: PDF contains the Warnings and limitations section', txt.includes('warnings and limitations'));
+        check('print: PDF contains the not-advice disclaimer', /not (legal|tax|engineering)|not .*advice/.test(txt));
+        check('print: PDF omits the Download PDF button and the markup controls', !txt.includes('download pdf') && !txt.includes('markup %'));
+        check('print: PDF has no banned phrase', BANNED.every((b) => !txt.includes(b)));
+      } else check('print: pdftotext available to inspect the PDF', false, 'pdftotext missing or failed');
+    } finally { await page.emulateMedia({ media: 'screen' }); fs.rmSync(dir, { recursive: true, force: true }); }
+  }
 
   // 4. Resources
   await page.getByRole('link', { name: /resources/i }).first().click();

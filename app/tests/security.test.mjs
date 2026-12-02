@@ -401,10 +401,11 @@ describe('function responses never leak keys or internals (mocked upstream)', ()
     }
   });
 
-  it.todo('pvwatts: ACCESS_CODE compared in constant time (F-2, owner pv-resource-modeler)');
-  it.todo('functions: X-Content-Type-Options: nosniff on every response (F-4, owners backend-citation-engineer, pv-resource-modeler)');
-  it.todo('ask: model answer is redacted if it ever contains an env secret value (F-9 defence in depth, owner backend-citation-engineer)');
-  it.todo('Ask page warns not to paste site data or personal information (F-1, REQ-SEC-04 AC3, owner frontend-engineer)');
+  // Former todos F-2, F-4, F-9, F-1 were fixed in the wave-4 fix round and are now covered by regression tests:
+  //   F-2 constant-time access code      -> tests/pvwatts.test.mjs 'REG Viktor-F-2'
+  //   F-4 nosniff on every response      -> tests/pvwatts.test.mjs 'REG Viktor-F-4', tests/ask.test.mjs 'REG Viktor-F-4'
+  //   F-9 answer containing a secret     -> tests/ask.test.mjs 'REG Viktor-F-9', tests/acceptance/wave5.test.mjs REQ-ASK-06 AC5
+  //   F-1 Q&A privacy notice             -> tests/acceptance/wave5-ui.test.jsx REQ-SEC-06, src/pages/fixround.test.jsx
 });
 
 // ---------------------------------------------------------------------------------------------
