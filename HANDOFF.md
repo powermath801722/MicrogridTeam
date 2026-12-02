@@ -9,7 +9,7 @@ Last updated 2026-12-02. To continue in a new Claude Code chat, paste the prompt
 | 12A | Research corpus: 10 topics, 56 sources with H/M/V status, trade-off matrices, sample site | ✅ | `docs/` |
 | 12B | Software-engineering team: 25 agents and 29 skills, generated from one spec with a validator | ✅ | `.claude/`, `knowledge/`, `CLAUDE.md`, `scripts/team/` |
 | 12C | Version 1 of the Microgrid Feasibility Studio, built and reviewed by the team | ✅ release gate green | `app/`, `netlify.toml`, `app/docs/v1-build-report.md` |
-| 12D | Deploy v1, then the feedback round to v2 | ⏳ waiting for the **human deploy** | see §2 |
+| 12D | Deploy v1, then the feedback round to v2 | 🟡 **v1 live at https://experts21microgrid.netlify.app** (public). Next: the v1 → v2 feedback round | see §2 |
 
 Release gate on `main`, checked on a clean `npm ci`:
 - `npm test`: 49 files, about 1,100 tests pass.
