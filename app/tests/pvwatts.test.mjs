@@ -275,3 +275,84 @@ describe('config', () => {
     expect(config.rateLimit).toMatchObject({ windowLimit: 10, windowSize: 60 });
   });
 });
+
+describe('wave-4 fix round regressions (Kai)', () => {
+  const run = (payload, extra = {}) => handle(post(VALID), { env: ENV, fetchImpl: okFetch(payload), ...extra });
+  const shape = async (res) => { expect(res.status).toBe(502); expect((await res.json()).error.code).toBe('BAD_UPSTREAM_SHAPE'); };
+
+  it('REG Zed-F3 hourly value above 1.3 kWh/kWdc is rejected', async () => {
+    const u = upstream({ annual_kwh: 1500 }); u.outputs.ac[12] = 1.5e3; u.outputs.dc[12] = 1.6e3;
+    await shape(await run(u));
+  });
+  it('REG Zed-F3 annual above 3,000 kWh/kWdc is rejected', async () => {
+    const u = upstream({ annual_kwh: 3200 }); // hourly peak stays < 1.3 with the sine shape
+    expect(Math.max(...u.outputs.ac) / 1000).toBeLessThan(1.3);
+    await shape(await run(u));
+  });
+  it('REG Zed-F3 night-time production (mid-latitude) is rejected; polar latitudes skip the check', async () => {
+    const u = upstream({ annual_kwh: 1500 }); u.outputs.ac[24 * 100 + 1] = 400; u.outputs.dc[24 * 100 + 1] = 420;
+    await shape(await run(u));
+    const r = parsePvwattsResponse(u, { system_capacity_kw: 1, losses_fraction: 0.14, inverter_eff: 0.96, lat_deg: 27.9 });
+    expect(r.ok).toBe(false);
+    u.station_info.lat = 70;
+    expect(parsePvwattsResponse(u, { system_capacity_kw: 1, losses_fraction: 0.14, inverter_eff: 0.96 }).ok).toBe(true);
+  });
+  it('REG Zed-F3 NaN/Infinity-like and string values are rejected; a normal profile still passes', async () => {
+    const u = upstream({ annual_kwh: 1500 }); u.outputs.ac[5] = '3';
+    await shape(await run(u));
+    expect((await run(upstream({ annual_kwh: 1500 }))).status).toBe(200);
+  });
+
+  it('REG Viktor-F-2 access code is compared in constant time (safeEqual) and still gates correctly', async () => {
+    const env = { ...ENV, ACCESS_CODE: 'sesame-123' };
+    const f = vi.fn();
+    for (const h of [{}, { 'x-access-code': 'sesame-12' }, { 'x-access-code': 'sesame-1234' }]) {
+      const res = await handle(post(VALID, { headers: h }), { env, fetchImpl: f });
+      expect(res.status).toBe(401);
+    }
+    expect(f).not.toHaveBeenCalled();
+    const ok = await handle(post(VALID, { headers: { 'x-access-code': 'sesame-123' } }), { env, fetchImpl: okFetch(upstream({ annual_kwh: 1500 })) });
+    expect(ok.status).toBe(200);
+    const src = readFileSync(new URL('../netlify/functions/pvwatts.mjs', import.meta.url), 'utf8');
+    expect(src).toMatch(/timingSafeEqual/);
+    expect(src).not.toMatch(/x-access-code'\) !== accessCode/);
+  });
+
+  it('REG Viktor-F-3 oversized request body without content-length is cut off at 2048 bytes (streamed)', async () => {
+    const big = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"a":"' + 'x'.repeat(3000) + '"}')); c.close(); } });
+    const req = new Request('https://example.test/api/pvwatts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: big, duplex: 'half' });
+    const f = vi.fn();
+    const res = await handle(req, { env: ENV, fetchImpl: f });
+    expect(res.status).toBe(413);
+    expect(f).not.toHaveBeenCalled();
+  });
+  it('REG Zed-F5 oversized upstream body is capped before parsing', async () => {
+    let pulled = 0;
+    const chunk = new Uint8Array(1024 * 1024).fill(32);
+    const stream = new ReadableStream({ pull(c) { pulled++; c.enqueue(chunk); if (pulled > 50) c.close(); } });
+    const f = vi.fn(async () => new Response(stream, { status: 200 }));
+    const res = await handle(post(VALID), { env: ENV, fetchImpl: f });
+    await shape(res);
+    expect(pulled).toBeLessThan(10); // stopped reading early
+    const cl = vi.fn(async () => new Response('{}', { status: 200, headers: { 'content-length': '99999999' } }));
+    await shape(await handle(post(VALID), { env: ENV, fetchImpl: cl }));
+  });
+
+  it('REG Viktor-F-5 upstream 502 message carries no upstream status', async () => {
+    const res = await handle(post(VALID), { env: ENV, fetchImpl: okFetch({}, 503) });
+    const b = await res.json();
+    expect(res.status).toBe(502);
+    expect(b.error.message).not.toMatch(/\d{3}|HTTP/);
+  });
+
+  it('REG Viktor-F-4 every response carries X-Content-Type-Options: nosniff', async () => {
+    const cases = [
+      handle(new Request('https://example.test/api/pvwatts', { method: 'GET' }), { env: ENV, fetchImpl: vi.fn() }),
+      handle(post({}), { env: ENV, fetchImpl: vi.fn() }),
+      handle(post(VALID), { env: {}, fetchImpl: vi.fn() }),
+      run(upstream({ annual_kwh: 1500 })),
+      handle(post(VALID), { env: ENV, fetchImpl: okFetch({}, 500) }),
+    ];
+    for (const r of await Promise.all(cases)) expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+});
