@@ -55,7 +55,8 @@ export function simulateOutages({
 
   const bat = battery && battery.present ? battery : null;
   const gen = genset && genset.present ? genset : null;
-  const batGfm = !!(bat && bat.kw > 0);
+  // Grid-forming battery = present && kw > 0 && grid_forming !== false (Grace F-04; identical to dispatch.islandedStep).
+  const batGfm = !!(bat && bat.kw > 0 && bat.grid_forming !== false);
   const genGfm = !!(gen && gen.rated_kw > 0);
   const gridForming = batGfm || genGfm; // topology rule (docs/01)
   const auxKw = bat ? bat.aux_kw : 0;

@@ -5,6 +5,7 @@
 // Pure and deterministic: no Date, no Math.random, no I/O. Never rounds.
 
 import { EngineError } from './errors.js';
+import { neutralizeFormula } from './ingest/csv.js';
 
 export const HOURS_PER_YEAR = 8760;
 export const CSV_MAX_BYTES = 10 * 1024 * 1024; // same value as schema.js (ADR §1.1); kept local to avoid a cycle
@@ -52,6 +53,9 @@ export function describeLoadTier(tier) {
 // ---------------------------------------------------------------------------
 // CSV parsing
 // ---------------------------------------------------------------------------
+
+// Echoed raw cell text: control chars stripped, formula triggers neutralised, capped at 40 chars (Zed F8).
+const safe = (x) => neutralizeFormula(x);
 
 const NUM_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 const TS_RE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/;
@@ -129,7 +133,7 @@ export function parseLoadCsv(text, { byte_length } = {}) {
     const ts = (cells[iTs] === undefined ? '' : cells[iTs]).trim();
     const m = TS_RE.exec(ts);
     if (!m) {
-      return { ok: false, errors: [ve('CSV_TIMESTAMP', 'site.load.hourly_kw', `Row ${row} (line ${line}): timestamp "${ts}" is not YYYY-MM-DD HH:MM.`, { row, line })] };
+      return { ok: false, errors: [ve('CSV_TIMESTAMP', 'site.load.hourly_kw', `Row ${row} (line ${line}): timestamp "${safe(ts)}" is not YYYY-MM-DD HH:MM.`, { row, line })] };
     }
     const y = Number(m[1]);
     if (year === null) {
@@ -146,13 +150,13 @@ export function parseLoadCsv(text, { byte_length } = {}) {
       return {
         ok: false,
         errors: [ve('CSV_GAP', 'site.load.hourly_kw',
-          `Row ${row} (line ${line}): timestamp "${ts}" is not the expected next hour (rows must be consecutive, hourly, on the hour, local standard time).`, { row, line })],
+          `Row ${row} (line ${line}): timestamp "${safe(ts)}" is not the expected next hour (rows must be consecutive, hourly, on the hour, local standard time).`, { row, line })],
       };
     }
 
     const sRaw = (cells[iSite] === undefined ? '' : cells[iSite]).trim();
     if (!NUM_RE.test(sRaw)) {
-      return { ok: false, errors: [ve('CSV_NON_NUMERIC', 'site.load.hourly_kw', `Row ${row} (line ${line}): site_kw "${sRaw}" is not a number.`, { row, line, value: sRaw })] };
+      return { ok: false, errors: [ve('CSV_NON_NUMERIC', 'site.load.hourly_kw', `Row ${row} (line ${line}): site_kw "${safe(sRaw)}" is not a number.`, { row, line, value: safe(sRaw) })] };
     }
     const sv = Number(sRaw);
     if (sv < 0) {
@@ -165,7 +169,7 @@ export function parseLoadCsv(text, { byte_length } = {}) {
     if (crit) {
       const cRaw = (cells[iCrit] === undefined ? '' : cells[iCrit]).trim();
       if (!NUM_RE.test(cRaw)) {
-        return { ok: false, errors: [ve('CSV_NON_NUMERIC', 'site.critical.hourly_kw', `Row ${row} (line ${line}): critical_kw "${cRaw}" is not a number.`, { row, line, value: cRaw })] };
+        return { ok: false, errors: [ve('CSV_NON_NUMERIC', 'site.critical.hourly_kw', `Row ${row} (line ${line}): critical_kw "${safe(cRaw)}" is not a number.`, { row, line, value: safe(cRaw) })] };
       }
       cv = Number(cRaw);
       if (cv < 0) {

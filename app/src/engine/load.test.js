@@ -273,3 +273,20 @@ describe('load tier flag', () => {
     expect(s.critical_fraction_of_energy).toBeCloseTo(0.4, 12);
   });
 });
+
+describe('REG Zed-F8 echoed CSV cells are neutralised and capped', () => {
+  it('REG Zed-F8 formula and long cells in error messages', () => {
+    const evil = '=HYPERLINK("http://x")' + 'A'.repeat(200);
+    const r = parseLoadCsv(makeCsv({ mutate: (l) => { l[5] = '2025-01-01 04:00,' + evil; } }));
+    expect(r.ok).toBe(false);
+    const e = r.errors[0];
+    expect(e.code).toBe('CSV_NON_NUMERIC');
+    expect(e.message).toContain("\"'=HYPERLINK");
+    expect(e.message.length).toBeLessThan(200);
+    expect(e.value.length).toBeLessThanOrEqual(44);
+    const t = parseLoadCsv(makeCsv({ mutate: (l) => { l[3] = '@cmd|' + 'B'.repeat(100) + ',5'; } }));
+    expect(t.errors[0].code).toBe('CSV_TIMESTAMP');
+    expect(t.errors[0].message).toContain("\"'@cmd|");
+    expect(t.errors[0].message.length).toBeLessThan(200);
+  });
+});

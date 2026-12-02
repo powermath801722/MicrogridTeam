@@ -322,3 +322,20 @@ describe('performance (ADR §3.12 budget: whole runAnalysis <= 500 ms)', () => {
     console.log(`outage worst-case wall time (mocked steps, incl. call recording): ${ms.toFixed(0)} ms`);
   });
 });
+
+describe('REG Grace-F04 grid_forming battery flag', () => {
+  it('REG Grace-F04 grid_forming=false battery cannot form the island; absent/true can', () => {
+    const base = { pv_ac_kw: arr(50), genset: NO_GEN };
+    const off = run({ ...base, battery: { ...bat(), grid_forming: false } });
+    expect(off.grid_forming).toBe(false);
+    expect(off.fraction_survived).toBe(0);
+    expect(off.warnings.some((w) => w.code === 'ISLAND_NO_GRID_FORMING')).toBe(true);
+    expect(run({ ...base, battery: bat() }).grid_forming).toBe(true);
+    expect(run({ ...base, battery: { ...bat(), grid_forming: true } }).grid_forming).toBe(true);
+  });
+  it('REG Grace-F04 grid_forming=false battery with a genset: genset forms, battery does not discharge', () => {
+    const r = run({ battery: { ...bat(), grid_forming: false }, genset: gen({ rated: 20, tank: 100 }), fuel_start_gal: arr(100) });
+    expect(r.grid_forming).toBe(true);
+    expect(calls.battery.length).toBe(0);
+  });
+});
