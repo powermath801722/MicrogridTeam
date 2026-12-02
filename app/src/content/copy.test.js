@@ -316,4 +316,44 @@ describe('REG fix round v1', () => {
     const c = build(makeFixtureResult(), ASSUME);
     for (const k of ['emissions.onsite_before_kg_co2', 'emissions.onsite_after_kg_co2', 'emissions.onsite_delta_kg_co2']) expect(claimsOf(c).some((x) => x.resultKey === k)).toBe(true);
   });
+  it('REG final pass: new warning codes have copy-owned text, no banned phrases, no digits except NFPA 110', () => {
+    const codes = ['EXISTING_GENSET_REMOVED', 'GENSET_SINGLE_POINT_OF_FAILURE', 'BENCHMARK_AGE_UNCHECKED', 'PV_PRICE_BELOW_FLOOR', 'BESS_FIRE_SCOPE_IN_QUOTE',
+      'ISOLATION_DEVICE_IN_CONTROLS', 'BESS_SALVAGE_CREDIT', 'GENSET_TANK_BELOW_NFPA110_CLASS', 'ITC_ELECTIVE_PAY_DC_VERIFY'];
+    const r = makeFixtureResult({ warnings: codes.map((c) => W(c, 'warn', 'engine says guaranteed')) });
+    const c = build(r, ASSUME);
+    expect(c.warnings.items.map((w) => w.code)).toEqual(codes);
+    for (const w of c.warnings.items) {
+      expect(w.text).not.toMatch(/engine says|Engine warning/); expect(scanBanned(w.text)).toEqual([]);
+      expect(w.text.replace(/NFPA 110/g, '')).not.toMatch(/\d/);
+    }
+    const t = (k) => c.warnings.items.find((w) => w.code === k).text;
+    expect(t('EXISTING_GENSET_REMOVED')).toMatch(/engineer of record/); expect(t('EXISTING_GENSET_REMOVED')).toMatch(/AHJ/);
+    expect(t('GENSET_TANK_BELOW_NFPA110_CLASS')).toMatch(/\(V\)/); expect(t('GENSET_TANK_BELOW_NFPA110_CLASS')).toMatch(/PE|professional engineer/);
+    expect(t('ITC_ELECTIVE_PAY_DC_VERIFY')).toMatch(/tax adviser/); expect(t('ITC_ELECTIVE_PAY_DC_VERIFY')).toMatch(/not verified/);
+    expect(coverStampText(r)).toEqual([]);
+  });
+  it('REG final pass: warnings qualify the claims they relate to', () => {
+    const r = makeFixtureResult({ warnings: ['EXISTING_GENSET_REMOVED', 'PV_PRICE_BELOW_FLOOR', 'BESS_SALVAGE_CREDIT', 'ITC_ELECTIVE_PAY_DC_VERIFY', 'GENSET_TANK_BELOW_NFPA110_CLASS'].map((x) => W(x)), salvage: 12345 });
+    const cl = claimsOf(build(r, ASSUME));
+    expect(cl.find((x) => x.resultKey === 'design.genset.rated_kw' && /removed/.test(x.text)).caveat).toMatch(/engineer of record/);
+    expect(cl.find((x) => x.resultKey === 'finance.capex_total_usd').caveat).toMatch(/below the screening floor/);
+    expect(cl.filter((x) => x.resultKey === 'finance.npv_usd').every((x) => /residual value/.test(x.caveat))).toBe(true);
+    expect(cl.find((x) => x.resultKey === 'finance.itc.total_usd').caveat).toMatch(/not verified/);
+    expect(cl.find((x) => x.resultKey === 'design.genset.rated_kw' && !/removed/.test(x.text)).caveat).toMatch(/NFPA 110/);
+  });
+  it('REG final pass: payback no_outlay reads no up-front outlay, otherwise never within horizon', () => {
+    const a = claimsOf(build(makeFixtureResult({ payback: false, paybackNote: 'no_outlay' }), ASSUME)).filter((x) => x.resultKey === 'finance.simple_payback_years');
+    expect(a.length).toBe(2); for (const x of a) { expect(x.text).toMatch(/no up-front outlay/); expect(x.text).not.toMatch(/never within/); }
+    const b = claimsOf(build(makeFixtureResult({ payback: false, paybackNote: 'not_within_horizon' }), ASSUME)).find((x) => x.resultKey === 'finance.simple_payback_years');
+    expect(b.text).toMatch(/never within horizon/);
+  });
+  it('REG final pass: net reduction wording and salvage claim (only when greater than 0)', () => {
+    const c = build(makeFixtureResult({ salvage: 12345 }), ASSUME);
+    const nr = claimsOf(c).find((x) => x.resultKey === 'emissions.net_reduction_kg_co2e');
+    expect(nr.text).toMatch(/net of the change in on-site combustion/); expect(nr.caveat).toMatch(/net of the change in on-site combustion/);
+    const sv = claimsOf(c).find((x) => x.resultKey === 'finance.salvage_usd');
+    expect(sv.text).toMatch(/assumed residual value of the last battery replacement/i); expect(sv.text).toMatch(/\$12,345/); expect(sv.caveat).toMatch(/\(V\)/);
+    expect(claimsOf(build(makeFixtureResult(), ASSUME)).some((x) => x.resultKey === 'finance.salvage_usd')).toBe(false);
+    expect(scanBanned(allText(c))).toEqual([]);
+  });
 });

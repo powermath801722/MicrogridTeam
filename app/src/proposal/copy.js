@@ -12,7 +12,8 @@ import {
   PV_ONLY_OUTAGE_NOTE, NOT_GRID_FORMING_NOTE, TRANSITION_NOTES, BESS_LISTING_NOTE, BESS_OUTDOOR_FIRE_NOTE, BESS_INDOOR_FIRE_NOTE,
   EXPORT_INTERCONNECTION_NOTE, SOLAR_DEADLINE_DENIED, SOLAR_DEADLINE_BINDING, TAX_STATUS_NOTES, PV_PROFILE_MONEY_CAVEAT,
   UPPER_BOUND_PROPAGATES_NOTE, LCOE_LABEL, LCOE_DEFINITION, ITC_RATE_TEXT, WARNING_TEXT, STAMP_PREFIX,
-  WARNINGS_HEADING, WARNINGS_INTRO, WARNINGS_EMPTY,
+  WARNINGS_HEADING, WARNINGS_INTRO, WARNINGS_EMPTY, PAYBACK_NO_OUTLAY, NET_REDUCTION_BASIS, SALVAGE_LEAD, SALVAGE_CAVEAT,
+  GENSET_REMOVED_LEAD, TANK_WARNING_CODE,
 } from '../content/disclaimers.js';
 import { LABELS } from '../content/ui.js';
 import { scanBanned } from '../content/banned.js';
@@ -90,6 +91,15 @@ export function buildProposalCopy(result, assumptions) {
   const upper = demandPositive ? UPPER_BOUND_PROPAGATES_NOTE : null;
   const pvMoney = Number(resolveResultKey(result, 'design.pv.kwdc')) > 0 ? `${PV_PROFILE_MONEY_CAVEAT} ${result.labels.pv_source_label}.` : null;
   const stamp = coverStampText(result);
+  const present = new Set(warningItems(result).map((w) => w.code));
+  const warnCav = (...codes) => joinCav(...codes.filter((c) => present.has(c)).map((c) => WARNING_TEXT[c]));
+  const capexCav = warnCav('BENCHMARK_STALE', 'BENCHMARK_AGE_UNCHECKED', 'PV_PRICE_BELOW_FLOOR', 'BESS_FIRE_SCOPE_IN_QUOTE', 'ISOLATION_DEVICE_IN_CONTROLS', 'BESS_PACK_PRICE');
+  const salvageUsd = Number(resolveResultKey(result, 'finance.salvage_usd'));
+  const salvagePositive = salvageUsd > 0;
+  const npvCav = joinCav(upper, pvMoney, warnCav('BESS_SALVAGE_CREDIT'), salvagePositive && !present.has('BESS_SALVAGE_CREDIT') ? SALVAGE_CAVEAT : null);
+  const paybackText = (v) => (v == null
+    ? `Estimated simple payback: ${result.finance.payback_note === 'no_outlay' ? PAYBACK_NO_OUTLAY : LABELS.neverWithinHorizon}`
+    : `Estimated simple payback: ${formatYears(v)}`);
   const taxStatus = assumptions?.tax_status ?? result.assumptions?.tax_status;
   const gensetDependent = result.outage?.genset_dependent === true;
   const noGenFraction = result.outage?.fraction_survived_without_genset;
@@ -106,12 +116,11 @@ export function buildProposalCopy(result, assumptions) {
     []);
 
   const esClaims = [
-    usd('finance.capex_total_usd', 'Estimated installed cost before incentives'),
+    usd('finance.capex_total_usd', 'Estimated installed cost before incentives', capexCav),
     usd('annual.bill_savings_usd', 'Estimated first-year utility bill savings',
       joinCav(demandPositive ? DEMAND_UPPER_BOUND_NOTE : null, pvMoney)),
-    usd('finance.npv_usd', 'Estimated net present value over the study horizon', joinCav(upper, pvMoney)),
-    claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), (v) =>
-      v == null ? `Estimated simple payback: ${LABELS.neverWithinHorizon}` : `Estimated simple payback: ${formatYears(v)}`),
+    usd('finance.npv_usd', 'Estimated net present value over the study horizon', npvCav),
+    claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), paybackText),
   ];
   if (hasBess || hasGenset) {
     esClaims.push(claimOf('outage.fraction_survived', survivalCaveat, (v) =>
@@ -147,8 +156,11 @@ export function buildProposalCopy(result, assumptions) {
     sysClaims.push(kwh('design.bess.kwh_usable', 'Battery usable energy'));
     sysClaims.push(kw('design.bess.kw', 'Battery power'));
   }
-  if (hasGenset) sysClaims.push(kw('design.genset.rated_kw', 'Generator rating', PERMIT_AHJ_NOTE));
-  sysClaims.push(usd('finance.capex_total_usd', 'Estimated installed cost before incentives'));
+  if (hasGenset) sysClaims.push(kw('design.genset.rated_kw', 'Generator rating', joinCav(PERMIT_AHJ_NOTE, warnCav(TANK_WARNING_CODE))));
+  if (present.has('EXISTING_GENSET_REMOVED')) {
+    sysClaims.push(claimOf('design.genset.rated_kw', warnCav('EXISTING_GENSET_REMOVED'), (v) => `${GENSET_REMOVED_LEAD}: ${formatKw(v)}`));
+  }
+  sysClaims.push(usd('finance.capex_total_usd', 'Estimated installed cost before incentives', capexCav));
   add('recommended_system', 'Recommended system',
     ['The system below is the design that was simulated. It is a screening-level concept, not a stamped design.',
       ...(hasGenset ? ['The generator is treated as emergency-only unless the study states otherwise, and its operation needs air-permit confirmation.'] : [])],
@@ -171,7 +183,8 @@ export function buildProposalCopy(result, assumptions) {
   }
   add('resilience', 'Resilience',
     ['Resilience is simulated over a typical weather year. It is an estimate, not a promise of performance in a real outage.',
-      survivalCaveat, ...resilienceExtras, ...screeningNote],
+      survivalCaveat, ...resilienceExtras, ...(present.has('GENSET_SINGLE_POINT_OF_FAILURE') ? [WARNING_TEXT.GENSET_SINGLE_POINT_OF_FAILURE] : []),
+      ...(present.has('EXISTING_GENSET_REMOVED') ? [WARNING_TEXT.EXISTING_GENSET_REMOVED] : []), ...screeningNote],
     [
       ...resClaims,
       claimOf('outage.goal.min_fraction_survived', null, (v) => `Resilience goal: at least ${formatPct(v)} of start times fully served`),
@@ -184,11 +197,14 @@ export function buildProposalCopy(result, assumptions) {
     usd('annual.energy_savings_usd', 'Estimated first-year energy savings'),
     usd('annual.demand_savings_usd', 'Estimated first-year demand-charge savings (upper bound)', DEMAND_UPPER_BOUND_NOTE),
     usd('annual.bill_savings_usd', 'Estimated first-year bill savings', joinCav(pvMoney)),
-    usd('finance.npv_usd', 'Estimated net present value', joinCav(upper, pvMoney)),
+    usd('finance.npv_usd', 'Estimated net present value', npvCav),
     claimOf('finance.irr', joinCav(upper, pvMoney), (v) => (v == null ? `Estimated internal rate of return: ${LABELS.notApplicable}` : `Estimated internal rate of return: ${formatPct(v)}`)),
-    claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), (v) => (v == null ? `Estimated simple payback: ${LABELS.neverWithinHorizon}` : `Estimated simple payback: ${formatYears(v)}`)),
+    claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), paybackText),
     claimOf('finance.lcoe_usd_per_kwh', LCOE_DEFINITION, (v) => (v == null ? `Estimated ${LCOE_LABEL}: ${LABELS.notApplicable}` : `Estimated ${LCOE_LABEL}: ${fmtUsdPerKwh(v)}`)),
   ];
+  if (salvagePositive) {
+    econClaims.push(claimOf('finance.salvage_usd', joinCav(SALVAGE_CAVEAT, warnCav('BESS_SALVAGE_CREDIT')), (v) => `${SALVAGE_LEAD}: ${formatUsd(v)}`));
+  }
   if (Number(resolveResultKey(result, 'annual.export_credit_usd')) > 0) {
     econClaims.push(usd('annual.export_credit_usd', 'Estimated first-year export credit', EXPORT_INTERCONNECTION_NOTE));
   }
@@ -202,6 +218,7 @@ export function buildProposalCopy(result, assumptions) {
       LCOE_DEFINITION,
       TAX_STATUS_NOTES[taxStatus] ?? TAX_STATUS_NOTES.unstated,
       'Financial figures are not tax advice; a CPA or qualified tax adviser should review them.',
+      ...(capexCav ? [`Capital-cost caution: ${capexCav}`] : []),
       ...screeningNote, ...stamp],
     econClaims);
 
@@ -217,20 +234,21 @@ export function buildProposalCopy(result, assumptions) {
   const rateText = (r) => (r.reasons ?? []).filter(isRateCode).map((c) => ITC_RATE_TEXT[c]).filter(Boolean).join('; ');
   const itcClaim = (tech, label, eligible) => {
     const node = itc[tech];
-    incClaims.push(claimOf(`finance.itc.${tech}.amount_usd`, tech === 'solar' ? `${ITC_ADVISER_CAVEAT} ${solarDeadlineText}` : ITC_ADVISER_CAVEAT, (v) =>
+    incClaims.push(claimOf(`finance.itc.${tech}.amount_usd`, joinCav(tech === 'solar' ? `${ITC_ADVISER_CAVEAT} ${solarDeadlineText}` : ITC_ADVISER_CAVEAT, warnCav('ITC_ELECTIVE_PAY_DC_VERIFY')), (v) =>
       eligible
         ? `Estimated ${label} tax credit, eligible: ${formatUsd(v)} (${formatPct(node.rate)} of the eligible cost${rateText(node) ? `; ${rateText(node)}` : ''})`
         : `${label[0].toUpperCase()}${label.slice(1)} tax credit, not eligible under the dates and attestations entered: ${formatUsd(v)}${reasonText(node) ? ` because ${reasonText(node)}` : ''}`));
   };
   if (hasPv) itcClaim('solar', 'solar', solarElig);
   if (hasBess) itcClaim('storage', 'storage', storElig);
-  incClaims.push(usd('finance.itc.total_usd', 'Estimated total tax credit', ITC_ADVISER_CAVEAT));
+  incClaims.push(usd('finance.itc.total_usd', 'Estimated total tax credit', joinCav(ITC_ADVISER_CAVEAT, warnCav('ITC_ELECTIVE_PAY_DC_VERIFY'))));
   const incParas = [
     'Tax-credit eligibility depends on technology, the construction start date, the placed-in-service date and compliance attestations. Confirm with a qualified tax advisor.',
     QUALIFIED_REVIEWERS.tax.statement,
     ...(hasPv ? [result.finance.itc.deadline_banner ? solarDeadlineText : 'No solar deadline banner applies to the inputs entered; confirm the dates with a qualified tax advisor.'] : []),
     TAX_STATUS_NOTES[taxStatus] ?? TAX_STATUS_NOTES.unstated,
     assumptions?.itc?.feoc_attested ? FEOC_ATTESTED_NOTE : FEOC_NOT_ATTESTED_NOTE,
+    ...(present.has('ITC_ELECTIVE_PAY_DC_VERIFY') ? [WARNING_TEXT.ITC_ELECTIVE_PAY_DC_VERIFY] : []),
   ];
   add('incentives', 'Incentives', incParas, incClaims);
 
@@ -251,8 +269,8 @@ export function buildProposalCopy(result, assumptions) {
     } else {
       emClaims.push(kg('emissions.onsite_combustion_kg_co2', 'Estimated on-site generator combustion (year one, including test runs)', 'Subtracted from avoided emissions.'));
     }
-    emClaims.push(claimOf('emissions.net_reduction_kg_co2e', `Method: ${em.avoided.method_label}, net of the change in on-site combustion.`,
-      (v) => (v == null ? `Estimated net reduction: ${LABELS.notAvailable}` : `Estimated net reduction after on-site combustion: ${formatTonnes(v)} CO2e per year`)));
+    emClaims.push(claimOf('emissions.net_reduction_kg_co2e', `Method: ${em.avoided.method_label}, ${NET_REDUCTION_BASIS}.`,
+      (v) => (v == null ? `Estimated net reduction: ${LABELS.notAvailable}` : `Estimated net reduction, ${NET_REDUCTION_BASIS}: ${formatTonnes(v)} CO2e per year`)));
   } else {
     emClaims.push(claimOf('emissions.avoided.available', 'The average grid factor is never substituted for an avoided-emissions estimate.',
       () => `Estimated avoided emissions: ${LABELS.notAvailable} for this subregion`));
@@ -267,6 +285,8 @@ export function buildProposalCopy(result, assumptions) {
     ['Items to confirm during design: interconnection under IEEE 1547 and the local utility process; the National Electrical Code (NFPA 70) for PV, storage and generator wiring; NFPA 110 for emergency generators; and local fire and building codes.',
       QUALIFIED_REVIEWERS.ahj.statement,
       ...(hasGenset ? [QUALIFIED_REVIEWERS.air.statement] : []),
+      ...(present.has(TANK_WARNING_CODE) ? [WARNING_TEXT[TANK_WARNING_CODE]] : []),
+      ...(present.has('ISOLATION_DEVICE_IN_CONTROLS') ? [WARNING_TEXT.ISOLATION_DEVICE_IN_CONTROLS] : []),
       QUALIFIED_REVIEWERS.utility.statement,
       ...(hasPv || hasBess ? [EXPORT_INTERCONNECTION_NOTE] : []),
       QUALIFIED_REVIEWERS.engineering.statement, ENGINEERING_STUDIES_LIST],
@@ -275,8 +295,9 @@ export function buildProposalCopy(result, assumptions) {
   if (hasBess) {
     add('bess_fire_safety', 'Battery fire safety and siting',
       [outdoor ? BESS_OUTDOOR_FIRE_NOTE : BESS_INDOOR_FIRE_NOTE, BESS_LISTING_NOTE,
+        ...(present.has('BESS_FIRE_SCOPE_IN_QUOTE') ? [WARNING_TEXT.BESS_FIRE_SCOPE_IN_QUOTE] : []),
         QUALIFIED_REVIEWERS.ahj.statement],
-      outdoor ? [] : [usd('finance.capex_total_usd', 'Estimated installed cost before incentives, including the battery fire-protection line')]);
+      outdoor ? [] : [usd('finance.capex_total_usd', 'Estimated installed cost before incentives, including the battery fire-protection line', capexCav)]);
   }
 
   add('assumptions_and_sources', 'Assumptions and sources',

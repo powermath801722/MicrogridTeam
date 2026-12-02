@@ -200,8 +200,25 @@ export const WARNING_TEXT = Object.freeze({
   BESS_PACK_PRICE: 'The battery cost entered looks like a pack price, not an installed price; installed cost, and therefore the economics, may be understated.',
   DEGRADATION_OFF: 'Degradation of the solar array and battery is switched off; later-year savings and returns are overstated.',
   BENCHMARK_STALE: 'The cost benchmark is older than the analysis year supports; refresh prices with current quotes.',
+  EXISTING_GENSET_REMOVED: 'This design removes the existing generator. Do not remove a generator that serves life-safety or legally required loads: the engineer of record and the authority having jurisdiction (AHJ) must confirm before any removal.',
+  GENSET_SINGLE_POINT_OF_FAILURE: 'The resilience goal depends on one generator, which is a single point of failure. Read the survival figure without the generator next to the headline survival figure.',
+  BENCHMARK_AGE_UNCHECKED: 'The age of the cost benchmark could not be checked against the analysis year, so installed costs may be out of date; confirm with current quotes.',
+  PV_PRICE_BELOW_FLOOR: 'The solar installed price entered is below the screening floor used by this study; installed cost, and therefore the economics, may be understated. Confirm with a written quote.',
+  BESS_FIRE_SCOPE_IN_QUOTE: 'Battery fire detection and suppression is not priced as a separate line for this outdoor siting; confirm that the vendor quote includes it, otherwise installed cost is understated.',
+  ISOLATION_DEVICE_IN_CONTROLS: 'The isolation device or transfer switch is not priced as a separate line; it is assumed to be inside the controls cost. Confirm its scope and cost with a quote (unverified, V).',
+  BESS_SALVAGE_CREDIT: 'The net present value includes an assumed residual value of the last battery replacement. This is an unverified (V) assumption; remove it or confirm it with a vendor before relying on the net present value.',
+  GENSET_TANK_BELOW_NFPA110_CLASS: 'The generator fuel tank looks smaller than the run time needed for an NFPA 110 Class. This check is unverified (V); confirm the Level, Class and tank size with a licensed professional engineer and the AHJ.',
+  ITC_ELECTIVE_PAY_DC_VERIFY: 'The domestic-content rule for elective (direct) pay on larger systems is not verified in this study. Confirm the tax credit amount with a CPA or qualified tax adviser; this is not tax advice.',
 });
 export const STAMP_PREFIX = 'Provisional figures: ';
 export const WARNINGS_HEADING = 'Warnings and limitations';
 export const WARNINGS_INTRO = 'The engine raised the warnings below. Each may qualify the figures it relates to.';
 export const WARNINGS_EMPTY = 'The engine raised no warnings for this design.';
+
+// Claim-level wording added in the final pass. No engine numbers; the numbers live in claims.
+export const PAYBACK_NO_OUTLAY = 'no up-front outlay, so payback does not apply';
+export const NET_REDUCTION_BASIS = 'net of the change in on-site combustion';
+export const SALVAGE_LEAD = 'Assumed residual value of the last battery replacement, counted in the net present value';
+export const SALVAGE_CAVEAT = 'Unverified (V): a straight-line residual credit for unused battery life, not a quote. Confirm with the vendor and a qualified tax adviser.';
+export const GENSET_REMOVED_LEAD = 'Existing generator rating retained in this design (the existing generator is removed)';
+export const TANK_WARNING_CODE = 'GENSET_TANK_BELOW_NFPA110_CLASS';

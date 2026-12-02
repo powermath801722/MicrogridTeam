@@ -1,6 +1,6 @@
 // Test fixture (owner: proposal-copywriter): a minimal Result shaped like ADR 0002 section 4, with distinctive numbers.
 // Not engine output; used only by copy tests. `makeFixtureResult(overrides)` deep-clones and merges.
-export function makeFixtureResult({ scale = 1, tier = 'L1', itcEligible = true, indoor = false, avoided = true, gensetDependent = true, warnings = [], genset = true, bess = true, pv = true, transition } = {}) {
+export function makeFixtureResult({ scale = 1, tier = 'L1', itcEligible = true, indoor = false, avoided = true, gensetDependent = true, warnings = [], genset = true, bess = true, pv = true, transition, salvage = 0, paybackNote = null, payback = true } = {}) {
   const s = scale;
   return {
     schema_version: 'result/1', ok: true, engine_version: '1.0.0',
@@ -48,7 +48,7 @@ export function makeFixtureResult({ scale = 1, tier = 'L1', itcEligible = true, 
         storage: { basis_usd: 900000 * s, rate: itcEligible ? 0.3 : 0, amount_usd: itcEligible ? 270000 * s : 0, reasons: itcEligible ? [] : ['FEOC_NOT_ATTESTED'] },
         total_usd: itcEligible ? 480000 * s : 0, deadline_banner: true,
       },
-      npv_usd: 345678 * s, irr: 0.0873 * s, simple_payback_years: 9.4 * s, discounted_payback_years: 11.2 * s, lcoe_usd_per_kwh: 0.1234 * s,
+      npv_usd: 345678 * s, irr: 0.0873 * s, simple_payback_years: payback ? 9.4 * s : null, payback_note: paybackNote, salvage_usd: salvage * s, discounted_payback_years: 11.2 * s, lcoe_usd_per_kwh: 0.1234 * s,
       resilience_value: { enabled: true, npv_usd: 111222 * s },
     },
     sizing: null, warnings, provenance: [],

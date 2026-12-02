@@ -18,7 +18,7 @@ export const GLOSSARY = Object.freeze([
   { term: 'MACRS', definition: 'Modified Accelerated Cost Recovery System: the tax depreciation schedule used for qualifying energy property.' },
   { term: 'NPV', definition: 'Net present value: the sum of discounted yearly cash flows over the study horizon. Positive means the discounted benefits exceed discounted costs under the assumptions used.' },
   { term: 'IRR', definition: 'Internal rate of return: the discount rate at which NPV is zero. Shown as n/a when cash flows never change sign.' },
-  { term: 'Payback', definition: 'Years until cumulative cash flow turns positive. Shown as never within horizon when it does not.' },
+  { term: 'Payback', definition: 'Years until cumulative cash flow turns positive. Shown as never within horizon when it does not, and as no up-front outlay when there is no outlay to recover.' },
   { term: 'LCOE', definition: 'Levelized cost of energy supplied by the microgrid: discounted lifetime costs divided by discounted energy delivered.' },
   { term: 'Location-based emissions', definition: 'Scope 2 method using the average emission rate of the local grid subregion (eGRID total output).' },
   { term: 'Estimated avoided emissions', definition: 'A simple estimate using the non-baseload eGRID rate, which approximates the plants that change output at the margin. Net of on-site generator combustion. Hourly marginal data (Cambium) is planned for a later version.' },
