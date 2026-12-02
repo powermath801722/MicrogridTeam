@@ -125,6 +125,11 @@ function Preview({ parsed }) {
         Year {parsed.year}. Annual load {fmt(s.annual_kwh)} kWh; peak {fmt(s.peak_kw)} kW; average {fmt(s.average_kw)} kW.{' '}
         {hasCritical ? 'A critical_kw column was found.' : 'No critical_kw column; choose a percentage or flat critical load.'}
       </p>
+      {parsed.data_year != null && parsed.data_year !== parsed.year ? (
+        <p data-testid="csv-year-note">
+          File year {parsed.data_year} mapped to simulation year {parsed.year}; January and February weekdays shift by one day.
+        </p>
+      ) : null}
       {parsed.warnings && parsed.warnings.length ? (
         <ul>
           {parsed.warnings.map((w, i) => (

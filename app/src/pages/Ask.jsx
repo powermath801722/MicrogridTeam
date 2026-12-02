@@ -49,6 +49,8 @@ export default function Ask() {
           answer: body.answer,
           citations: Array.isArray(body.citations) ? body.citations : [],
           topics: Array.isArray(body.topics) ? body.topics : [],
+          answerLabel: typeof body.answer_label === 'string' ? body.answer_label : '',
+          withheld: body.answer_withheld === true,
         });
         setPhase(body.refused ? 'refused' : 'answer');
       } else {
@@ -94,6 +96,12 @@ export default function Ask() {
         {phase === 'answer' && data ? (
           <section aria-labelledby="ans-h">
             <h2 id="ans-h">Answer</h2>
+            {data.answerLabel ? <p className="mg-hint" data-testid="answer-label"><strong>{data.answerLabel}</strong></p> : null}
+            {data.withheld ? (
+              <p role="note" className="mg-alert" data-testid="answer-withheld">
+                The generated summary was withheld because it contained wording the project does not allow. The verified quotes below are unchanged; rely on them.
+              </p>
+            ) : null}
             <div className="mg-answer">{data.answer}</div>
             <h3>Citations</h3>
             {data.citations.length ? (

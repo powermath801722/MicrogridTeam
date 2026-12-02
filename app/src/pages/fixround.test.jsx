@@ -102,3 +102,33 @@ describe('REG D2/D4 CSV warnings and N-1 disclosure', () => {
     expect(screen.getByText(/single point of failure/)).toBeInTheDocument();
   });
 });
+
+describe('REG final-pass answer label, withheld answer and CSV data_year', () => {
+  const cite = [{ file: 'docs/04.md', heading: '4.2 RTE', quote: 'AC-AC RTE is 0.88', sources: [] }];
+  const label = 'Summary of the quoted passages. Rely on the quotes, not on this summary.';
+  async function askWith(body) {
+    const services = makeServices({ fetch: async () => ({ ok: true, status: 200, json: async () => body }) });
+    renderApp('/ask', services);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Your question'), 'RTE?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+  }
+  it('REG answer_label renders as text next to the answer', async () => {
+    await askWith({ refused: false, answer: 'RTE is 0.88', answer_kind: 'summary', answer_label: label, answer_withheld: false, citations: cite });
+    expect((await screen.findByTestId('answer-label')).textContent).toBe(label);
+    expect(screen.queryByTestId('answer-withheld')).toBeNull();
+  });
+  it('REG answer_withheld shows an explanation and keeps the quotes', async () => {
+    await askWith({ refused: false, answer: 'Answer withheld.', answer_kind: 'summary', answer_label: label, answer_withheld: true, citations: cite });
+    expect(await screen.findByTestId('answer-withheld')).toBeInTheDocument();
+    expect(screen.getByText('AC-AC RTE is 0.88')).toBeInTheDocument();
+  });
+  it('REG data_year differing from year is explained in the CSV preview', async () => {
+    const services = makeServices();
+    services.engine.parseCsv.mockResolvedValueOnce({ ok: true, year: 2019, data_year: 2024, site_kw: new Array(8760).fill(5), critical_kw: null, rows: 8760, warnings: [] });
+    renderApp('/study', services);
+    await userEvent.setup().selectOptions(await screen.findByLabelText('Load source'), 'csv');
+    fireEvent.change(screen.getByLabelText(/Hourly interval CSV/), { target: { files: [new File(['a'], 'y.csv', { type: 'text/csv' })] } });
+    expect((await screen.findByTestId('csv-year-note')).textContent).toMatch(/file year 2024 mapped to simulation year 2019; January and February weekdays shift by one day/i);
+  });
+});
