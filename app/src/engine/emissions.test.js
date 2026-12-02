@@ -100,3 +100,40 @@ describe('banned claims (REQ-ECO-08, docs/09 §9.3)', () => {
     expect(scanBanned(JSON.stringify(emissionsWarnings(em)))).toEqual([]);
   });
 });
+
+describe('wave-4 regressions (emissions)', () => {
+  it('REG Hana-D-01/Ruth-F-12: emissions.js imports under plain Node 22 and EGRID2023 is the JSON table (single source)', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { fileURLToPath } = await import('node:url');
+    const { dirname, resolve } = await import('node:path');
+    const app = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+    const out = execFileSync(process.execPath, ['--input-type=module', '-e', "const m = await import('./src/engine/emissions.js'); process.stdout.write(String(Object.keys(m.EGRID2023.subregions).length));"], { cwd: app, stdio: 'pipe' });
+    expect(String(out)).toBe('27');
+    const { EGRID2023 } = await import('./emissions.js');
+    expect(EGRID2023).toEqual(egrid);
+    const e1 = computeEmissions({ subregion: 'FRCC', import_kwh_before: 10, import_kwh_after: 5 });
+    const e2 = computeEmissions({ egrid, subregion: 'FRCC', import_kwh_before: 10, import_kwh_after: 5 });
+    expect(e1).toEqual(e2);
+  });
+  it('REG Ruth-F-5: net reduction is avoided − (onsite_after − onsite_before); before/after/delta reported', () => {
+    const em = computeEmissions({ egrid, subregion: 'FRCC', import_kwh_before: 1e6, import_kwh_after: 6e5, export_kwh: 5e4, genset_fuel_gal: 100, genset_fuel_gal_before: 40 });
+    expect(em.onsite_before_kg_co2).toBeCloseTo(408, 9);
+    expect(em.onsite_after_kg_co2).toBeCloseTo(1020, 9);
+    expect(em.onsite_delta_kg_co2).toBeCloseTo(612, 9);
+    expect(em.onsite_combustion_kg_co2).toBe(em.onsite_after_kg_co2); // compatibility
+    expect(em.net_reduction_kg_co2e).toBeCloseTo(em.avoided.avoided_kg_co2e - 612, 9);
+  });
+  it('REG Ruth-F-5: a do-nothing design (same imports, same genset fuel) has net 0 and no NET_EMISSIONS_INCREASE', () => {
+    const em = computeEmissions({ egrid, subregion: 'RFCW', import_kwh_before: 5e5, import_kwh_after: 5e5, export_kwh: 0, genset_fuel_gal: 300, genset_fuel_gal_before: 300 });
+    expect(em.onsite_delta_kg_co2).toBe(0);
+    expect(em.net_reduction_kg_co2e).toBe(0);
+    expect(emissionsWarnings(em).map((w) => w.code)).not.toContain('NET_EMISSIONS_INCREASE');
+  });
+  it('REG Ruth-F-5: less genset fuel than baseline adds to the reduction; more fuel than avoided still warns', () => {
+    const less = computeEmissions({ egrid, subregion: 'RFCW', import_kwh_before: 100, import_kwh_after: 100, genset_fuel_gal: 10, genset_fuel_gal_before: 30 });
+    expect(less.net_reduction_kg_co2e).toBeCloseTo(204, 9);
+    const more = computeEmissions({ egrid, subregion: 'RFCW', import_kwh_before: 100, import_kwh_after: 100, genset_fuel_gal: 30, genset_fuel_gal_before: 10 });
+    expect(emissionsWarnings(more).map((w) => w.code)).toContain('NET_EMISSIONS_INCREASE');
+    expect(() => computeEmissions({ egrid, subregion: 'RFCW', import_kwh_before: 1, import_kwh_after: 1, genset_fuel_gal_before: -1 })).toThrow();
+  });
+});

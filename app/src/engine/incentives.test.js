@@ -145,3 +145,50 @@ describe('computeItc', () => {
     expect(ITC_DATES).toEqual({ solar_boc_deadline: '2026-07-04', solar_pis_deadline: '2027-12-31', feoc_boc_from: '2026-01-01', storage_phasedown_boc_from: '2034-01-01' });
   });
 });
+
+describe('wave-4 regressions (incentives)', () => {
+  const lines = [
+    { id: 'pv', cost_usd: 720000, itc_tech: 'solar' },
+    { id: 'bess', cost_usd: 550000, itc_tech: 'storage' },
+  ];
+  const base = { begin_construction: '2026-03-01', placed_in_service: '2027-06-01', pwa: true, domestic_content: false };
+  it('REG Ruth-F-14: the solar and storage ITC_FEOC_REQUIRED warnings are distinguishable', () => {
+    const r = computeItc({ capex_lines: lines, itc: { ...base, feoc_attested: false }, pv_kwac: 333, bess_kw: 250 });
+    const feoc = r.warnings.filter((x) => x.code === 'ITC_FEOC_REQUIRED');
+    expect(feoc.length).toBe(2);
+    expect(feoc.map((x) => x.tech).sort()).toEqual(['solar', 'storage']);
+    expect(feoc.map((x) => x.result_key).sort()).toEqual(['finance.itc.solar.rate', 'finance.itc.storage.rate']);
+    expect(new Set(feoc.map((x) => x.message)).size).toBe(2);
+    expect(feoc.find((x) => x.tech === 'storage').message).toMatch(/≥ 55 % for 2026/);
+  });
+  it('REG D3: elective pay at ≥ 1 MWac without domestic content → ITC_ELECTIVE_PAY_DC_VERIFY, rate unchanged (rule unverified)', () => {
+    const r = computeItc({ capex_lines: lines, itc: { ...base, feoc_attested: true, elective_pay: true }, pv_kwac: 1500, bess_kw: 1000 });
+    const v = r.warnings.filter((x) => x.code === 'ITC_ELECTIVE_PAY_DC_VERIFY');
+    expect(v.map((x) => x.tech).sort()).toEqual(['solar', 'storage']);
+    expect(v[0].severity).toBe('warn');
+    expect(r.solar.rate).toBeCloseTo(0.3, 12);
+    expect(r.storage.rate).toBeCloseTo(0.3, 12);
+  });
+  it('REG D3: no ITC_ELECTIVE_PAY_DC_VERIFY under 1 MWac, with domestic content, when taxable, or when the ITC is 0', () => {
+    const codes = (args) => computeItc({ capex_lines: lines, pv_kwac: 1500, bess_kw: 1000, ...args }).warnings.map((x) => x.code);
+    expect(codes({ itc: { ...base, feoc_attested: true, elective_pay: true }, pv_kwac: 999, bess_kw: 999 })).not.toContain('ITC_ELECTIVE_PAY_DC_VERIFY');
+    expect(codes({ itc: { ...base, feoc_attested: true, elective_pay: true, domestic_content: true } })).not.toContain('ITC_ELECTIVE_PAY_DC_VERIFY');
+    expect(codes({ itc: { ...base, feoc_attested: true, elective_pay: false } })).not.toContain('ITC_ELECTIVE_PAY_DC_VERIFY');
+    expect(codes({ itc: { ...base, feoc_attested: false, elective_pay: true } })).not.toContain('ITC_ELECTIVE_PAY_DC_VERIFY');
+    // top-level argument overrides itc.elective_pay (index.js can pass the owner tax status)
+    expect(codes({ itc: { ...base, feoc_attested: true }, elective_pay: true })).toContain('ITC_ELECTIVE_PAY_DC_VERIFY');
+    expect(itcRate({ tech: 'solar', ...base, feoc_attested: true, elective_pay: true, under_1mwac: false }).warnings.map((x) => x.code)).toContain('ITC_ELECTIVE_PAY_DC_VERIFY');
+  });
+  it('REG Claire-ITC-text: DATE_INVALID, PIS_BEFORE_BOC and NO_BASIS have plain-text reasons', async () => {
+    const { reasonText, ITC_REASON_TEXT } = await import('./incentives.js');
+    for (const c of ['DATE_INVALID', 'PIS_BEFORE_BOC', 'NO_BASIS', 'MISSING_DATES', 'FEOC_NOT_ATTESTED', 'RATE_30_PWA', 'RATE_6_BASE']) {
+      expect(reasonText(c), c).not.toBe(c);
+      expect(ITC_REASON_TEXT[c]).toBeTruthy();
+    }
+    expect(itcRate({ tech: 'solar', begin_construction: '2026-13-01', placed_in_service: '2027-01-01' }).reason).toMatch(/valid YYYY-MM-DD/);
+    expect(itcRate({ tech: 'solar', begin_construction: '2026-05-01', placed_in_service: '2026-04-01' }).reason).toMatch(/before the begin-construction/);
+    const r = computeItc({ capex_lines: [lines[1]], itc: { ...base, feoc_attested: true }, pv_kwac: 0, bess_kw: 250 });
+    expect(r.solar.reasons).toEqual(['NO_BASIS']);
+    expect(r.solar.reason).toMatch(/no credit basis/);
+  });
+});

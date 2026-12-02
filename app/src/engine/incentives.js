@@ -12,6 +12,7 @@
 //   | Base rate                              | 6 %; 30 % with PWA or < 1 MWac     | docs/07 [M]; 26 U.S.C. §48E(a)(2) |
 //   | Domestic content                       | +10 pp at the 30 % rate; +2 pp at the 6 % rate | 26 U.S.C. §48E(a)(3)(A)(ii) (statute; docs/07 says +10 pp flat, M: CONFLICT flagged) |
 //   | Energy community                       | not modelled in v1                 | docs/07 §7.4 |
+//   | Elective pay, ≥ 1 MWac, no domestic content | NOT applied (rule unverified: IRS elective-pay FAQ unreachable 2026-12-02); warn ITC_ELECTIVE_PAY_DC_VERIFY | 26 U.S.C. §6417; §48E(d)(3) [V] |
 // Pure and deterministic.
 
 import { EngineError } from './errors.js';
@@ -33,14 +34,16 @@ export const ITC_RATES = Object.freeze({
   domestic_content_at_pwa: 0.1, // §48E(a)(3)(A)(ii)(II)
   domestic_content_at_base: 0.02, // §48E(a)(3)(A)(ii)(I) (docs/07 says +10 pp; conflict flagged)
 });
+export const ELECTIVE_PAY_DC_VERIFY_TEXT = 'Elective (direct) pay for a facility of 1 MWac or larger can be reduced or denied unless the domestic-content requirement is met (26 U.S.C. §6417 and §48E; IRS elective-pay FAQ). This study has not verified or applied that rule; the ITC is shown at the full rate. Confirm with a qualified tax advisor.';
 export const SOLAR_DEADLINE_BANNER = 'Solar ITC: the system must be placed in service by Dec 31, 2027 unless construction began on or before Jul 4, 2026.';
 
 const ISO = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MODULE = 'incentives';
 
-function w(code, severity, message, result_key) {
+function w(code, severity, message, result_key, tech) {
   const o = { code, severity, module: MODULE, message };
   if (result_key) o.result_key = result_key;
+  if (tech) o.tech = tech;
   return o;
 }
 
@@ -56,7 +59,7 @@ export function feocThreshold(bocYear) {
  * ITC rate for one technology (ADR §3.8). Returns every failing gate in `reasons` (codes, fixed order).
  * Extra fields beyond the ADR (own-module additions): reason (human string), applied_deadline, disclaimer.
  */
-export function itcRate({ tech, begin_construction, placed_in_service, pwa = false, domestic_content = false, feoc_attested = false, under_1mwac = false }) {
+export function itcRate({ tech, begin_construction, placed_in_service, pwa = false, domestic_content = false, feoc_attested = false, under_1mwac = false, elective_pay = false }) {
   if (tech !== 'solar' && tech !== 'storage') {
     throw new EngineError('BAD_TECH', 'tech', `ITC tech must be 'solar' or 'storage' (got ${String(tech)}).`);
   }
@@ -114,7 +117,8 @@ export function itcRate({ tech, begin_construction, placed_in_service, pwa = fal
     if (feoc_attested !== true) {
       reasons.push('FEOC_NOT_ATTESTED');
       notes.push('construction begins 2026 or later without the FEOC (prohibited foreign entity) attestation');
-      warnings.push(w('ITC_FEOC_REQUIRED', 'warn', `${label} ITC is 0: construction beginning in 2026 or later requires the FEOC material-assistance attestation${tech === 'storage' ? ` (storage non-PFE cost ratio ≥ ${FEOC_PCT_TEXT[Math.min(bocYear, 2030)]} for ${bocYear})` : ''}.`, 'finance.itc'));
+      // Wave-4 Ruth F-14: one warning per technology, distinguishable by message, `tech` and result_key.
+      warnings.push(w('ITC_FEOC_REQUIRED', 'warn', `${label} ITC is 0: construction beginning in 2026 or later requires the FEOC material-assistance attestation for ${tech === 'storage' ? `storage (non-PFE cost ratio ≥ ${FEOC_PCT_TEXT[Math.min(bocYear, 2030)]} for ${bocYear})` : 'solar'}.`, `finance.itc.${tech}.rate`, tech));
     } else {
       warnings.push(w('ITC_FEOC_ATTESTED_NOT_VERIFIED', 'info', FEOC_NOT_VERIFIED_TEXT, 'finance.itc'));
     }
@@ -133,6 +137,11 @@ export function itcRate({ tech, begin_construction, placed_in_service, pwa = fal
     notes.push(`+${high ? 10 : 2} pp domestic content (customer flag; not verified)`);
     warnings.push(w('ITC_DOMESTIC_CONTENT_VERIFY', 'info', 'Domestic-content bonus applied from the customer flag; the study does not verify the adjusted-percentage test.', 'finance.itc'));
   }
+  if (elective_pay === true && under_1mwac !== true && domestic_content !== true) {
+    // D3: the elective-pay domestic-content rule could not be verified against the IRS FAQ in this round, so it is
+    // NOT applied; the rate stays as computed and this warning asks for tax-advisor confirmation [V].
+    warnings.push(w('ITC_ELECTIVE_PAY_DC_VERIFY', 'warn', `${label}: ${ELECTIVE_PAY_DC_VERIFY_TEXT}`, `finance.itc.${tech}.rate`, tech));
+  }
   warnings.push(w('ITC_ENERGY_COMMUNITY_NOT_MODELLED', 'info', 'The energy-community bonus is not modelled in v1.', 'finance.itc'));
   return done(rate);
 
@@ -145,17 +154,25 @@ export function itcRate({ tech, begin_construction, placed_in_service, pwa = fal
   }
 }
 
-function reasonText(code) {
-  switch (code) {
-    case 'MISSING_DATES':
-      return 'begin-construction and placed-in-service dates are required';
-    case 'DATE_INVALID':
-      return 'dates must be valid YYYY-MM-DD';
-    case 'PIS_BEFORE_BOC':
-      return 'placed-in-service date is before the begin-construction date';
-    default:
-      return code;
-  }
+/** Plain-text reason for a non-rate ITC reason code (for proposal copy; Claire maps these). Unknown → the code. */
+export const ITC_REASON_TEXT = Object.freeze({
+  MISSING_DATES: 'begin-construction and placed-in-service dates are required',
+  DATE_INVALID: 'dates must be valid YYYY-MM-DD',
+  PIS_BEFORE_BOC: 'placed-in-service date is before the begin-construction date',
+  NO_BASIS: 'there is no capex for this technology, so there is no credit basis',
+  SOLAR_DEADLINE_MISSED: 'construction began after Jul 4, 2026 and the system is placed in service after Dec 31, 2027',
+  PHASE_DOWN_NOT_MODELLED: 'storage construction begins in 2034 or later; the phase-down schedule is not modelled',
+  FEOC_NOT_ATTESTED: 'construction begins in 2026 or later without the FEOC (prohibited foreign entity) attestation',
+  RATE_30_PWA: '30 % with prevailing wage and apprenticeship',
+  RATE_30_UNDER_1MWAC: '30 % (facility under 1 MWac)',
+  RATE_6_BASE: '6 % base rate (no prevailing wage and apprenticeship, 1 MWac or larger)',
+  DOMESTIC_CONTENT_10PP: '+10 percentage points domestic content (customer flag; not verified)',
+  DOMESTIC_CONTENT_2PP: '+2 percentage points domestic content (customer flag; not verified)',
+});
+
+export function reasonText(code) {
+  if (Object.prototype.hasOwnProperty.call(ITC_REASON_TEXT, code)) return ITC_REASON_TEXT[code];
+  return code;
 }
 
 /**
@@ -163,7 +180,7 @@ function reasonText(code) {
  * Lines with itc_tech null (e.g. genset, controls) are excluded: conservative v1 assumption; tax advisor to confirm
  * allocation of shared interconnection/controls costs.
  */
-export function computeItc({ capex_lines, itc, pv_kwac, bess_kw }) {
+export function computeItc({ capex_lines, itc, pv_kwac, bess_kw, elective_pay }) {
   if (!Array.isArray(capex_lines)) throw new EngineError('TYPE', 'capex_lines', 'capex_lines must be an array.');
   const basis = { solar: 0, storage: 0 };
   for (let i = 0; i < capex_lines.length; i++) {
@@ -179,13 +196,15 @@ export function computeItc({ capex_lines, itc, pv_kwac, bess_kw }) {
     pwa: !!(itc && itc.pwa),
     domestic_content: !!(itc && itc.domestic_content),
     feoc_attested: !!(itc && itc.feoc_attested),
+    // D3: true for a tax-exempt owner taking §6417 elective pay. Top-level `elective_pay` wins over itc.elective_pay.
+    elective_pay: elective_pay === undefined ? !!(itc && itc.elective_pay) : elective_pay === true,
   };
   const warnings = [];
   const out = {};
   for (const tech of ['solar', 'storage']) {
     const size_kwac = tech === 'solar' ? pv_kwac : bess_kw;
     if (basis[tech] <= 0) {
-      out[tech] = { basis_usd: 0, rate: 0, amount_usd: 0, reasons: ['NO_BASIS'], eligible: false, reason: `No ${tech} capex.`, applied_deadline: null };
+      out[tech] = { basis_usd: 0, rate: 0, amount_usd: 0, reasons: ['NO_BASIS'], eligible: false, reason: `${tech === 'solar' ? 'Solar' : 'Storage'} ITC is 0: ${ITC_REASON_TEXT.NO_BASIS}.`, applied_deadline: null };
       continue;
     }
     const r = itcRate({ tech, ...flags, under_1mwac: Number.isFinite(size_kwac) && size_kwac < 1000 });
