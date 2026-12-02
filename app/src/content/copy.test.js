@@ -107,7 +107,7 @@ describe('numbers come from the Result, never hard-coded', () => {
     for (const key of Object.keys(variants)) {
       const c = buildProposalCopy(variants[key], ASSUME);
       for (const s of c.sections) for (const p of [s.heading, ...s.paragraphs]) {
-        const left = p.replace(allow, '').replace(/December 31, 2027|July 4, 2026|begins in 2026 or later|Scope 2/g, '').replace(/\b8,760\b/g, '');
+        const left = p.replace(allow, '').replace(/December 31, 2027|July 4, 2026|begins in 2026 or later|Scope 2|\(2026 edition assumed\)|section 6417/g, '').replace(/\b8,760\b/g, '');
         expect(left, `${s.id}: ${p}`).not.toMatch(/\d/);
       }
     }
@@ -200,5 +200,120 @@ describe('banned phrases', () => {
   it('never claims "avoided" for the average factor', () => {
     const t = allText(buildProposalCopy(variants.base, ASSUME));
     expect(t).not.toMatch(/average[^.]*avoided emissions:/i);
+  });
+});
+
+// ---- Fix round v1 regression tests (wave-4 findings) ----
+import { buildProposalCopy as build, coverStampText, warningItems } from '../proposal/copy.js';
+const W = (code, severity = 'warn', message = 'engine message') => ({ code, severity, module: 'finance', message });
+const claimsOf = (c) => c.sections.flatMap((s) => s.claims);
+const secText = (c, id) => { const s = c.sections.find((x) => x.id === id); return s ? [...s.paragraphs, ...s.claims.flatMap((x) => [x.text, x.caveat ?? ''])].join('\n') : ''; };
+
+describe('REG fix round v1', () => {
+  it('REG Ruth-F-1 warnings section data and cover stamp only for BESS_PACK_PRICE / DEGRADATION_OFF', () => {
+    const none = build(makeFixtureResult(), ASSUME);
+    expect(none.coverStamp).toEqual([]); expect(coverStampText(makeFixtureResult())).toEqual([]);
+    expect(none.warnings.items).toEqual([]); expect(none.warnings.empty).toMatch(/no warnings/);
+    const r = makeFixtureResult({ warnings: [W('BESS_PACK_PRICE'), W('DEGRADATION_OFF'), W('BENCHMARK_STALE'), W('SOME_INFO', 'info'), W('OTHER_WARN', 'warn', 'guaranteed savings')] });
+    const c = build(r, ASSUME);
+    expect(c.coverStamp).toHaveLength(2);
+    expect(c.coverStamp.join(' ')).toMatch(/pack price/); expect(c.coverStamp.join(' ')).toMatch(/Degradation/);
+    expect(secText(c, 'cover')).toMatch(/pack price/);
+    expect(warningItems(r).map((w) => w.code)).toEqual(['BESS_PACK_PRICE', 'DEGRADATION_OFF', 'BENCHMARK_STALE', 'OTHER_WARN']);
+    expect(c.warnings.items.find((w) => w.code === 'BENCHMARK_STALE').text).toMatch(/older/);
+    expect(scanBanned(c.warnings.items.map((w) => w.text).join(' '))).toEqual([]);
+    expect(coverStampText(makeFixtureResult({ warnings: [W('BENCHMARK_STALE')] }))).toEqual([]);
+  });
+  it('REG Ruth-F-2 single point of failure cites fraction_survived_without_genset', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    const cl = claimsOf(c).filter((x) => x.resultKey === 'outage.fraction_survived_without_genset');
+    expect(cl.length).toBe(2); expect(cl[0].text).toMatch(/43\.2%/); expect(cl[0].caveat).toMatch(/single point of failure/);
+    expect(secText(c, 'resilience')).toMatch(/single point of failure/);
+    const nd = build(makeFixtureResult({ gensetDependent: false }), ASSUME);
+    expect(claimsOf(nd).some((x) => x.resultKey === 'outage.fraction_survived_without_genset')).toBe(false);
+    const r = makeFixtureResult(); r.outage.fraction_survived_without_genset = null;
+    expect(secText(build(r, ASSUME), 'resilience')).toMatch(/not evaluated/);
+  });
+  it('REG Ruth-F-3 solar deadline text follows the situation', () => {
+    expect(secText(build(makeFixtureResult({ itcEligible: false }), ASSUME), 'incentives')).toMatch(/shown as zero/);
+    const r = makeFixtureResult(); r.warnings = [W('ITC_SOLAR_BOC_CONFIRM')];
+    expect(secText(build(r, ASSUME), 'incentives')).toMatch(/depends on the deadline/);
+    expect(secText(build(makeFixtureResult(), ASSUME), 'incentives')).toContain(D.SOLAR_ITC_DEADLINE);
+    expect(secText(build(makeFixtureResult({ pv: false }), ASSUME), 'incentives')).not.toMatch(/Solar tax credit/);
+  });
+  it('REG Ruth-F-4 tax status and elective pay', () => {
+    const t = (st) => secText(build(makeFixtureResult(), { itc: {}, tax_status: st }), 'incentives');
+    expect(t('tax_exempt')).toMatch(/section 6417/); expect(t('tax_exempt')).toMatch(/pre-filing registration/);
+    expect(t('taxable')).toMatch(/taxable entity/);
+    expect(t(undefined)).toMatch(/not stated/);
+  });
+  it('REG Ruth-F-10 PV caveat on money claims and upper-bound propagation', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    for (const k of ['finance.npv_usd', 'finance.irr', 'finance.simple_payback_years', 'annual.bill_savings_usd']) {
+      for (const x of claimsOf(c).filter((y) => y.resultKey === k)) expect(x.caveat, k).toMatch(/solar production profile/);
+    }
+    for (const x of claimsOf(c).filter((y) => y.resultKey === 'finance.npv_usd')) expect(x.caveat).toMatch(/upper bound too/);
+    const r = makeFixtureResult(); r.annual.demand_savings_usd = 0;
+    for (const x of claimsOf(build(r, ASSUME)).filter((y) => y.resultKey === 'finance.npv_usd')) expect(x.caveat).not.toMatch(/upper bound/);
+  });
+  it('REG Ruth-F-11 LCOE label and definition', () => {
+    const t = allText(build(makeFixtureResult(), ASSUME));
+    expect(t).toContain('levelized cost of microgrid-supplied energy (includes battery and controls)');
+    expect(t).toMatch(/not comparable with a solar-only/);
+    expect(t).not.toMatch(/levelized cost of energy:/);
+  });
+  it('REG Grace-F-02/F-16 BESS listing sentence with editions in both branches', () => {
+    for (const indoor of [true, false]) {
+      const t = secText(build(makeFixtureResult({ indoor }), ASSUME), 'bess_fire_safety');
+      expect(t).toMatch(/UL 9540/); expect(t).toMatch(/UL 9540A \(sixth edition/); expect(t).toMatch(/NFPA 855 \(2026 edition assumed\)/);
+    }
+    expect(secText(build(makeFixtureResult(), ASSUME), 'bess_fire_safety')).toMatch(/vendor quote or priced separately/);
+  });
+  it('REG Grace-F-03 lists the required studies', () => {
+    const t = secText(build(makeFixtureResult(), ASSUME), 'next_steps');
+    for (const w of ['protection coordination', 'arc-flash', 'short-circuit', 'stability', 'interconnection impact', 'structural']) expect(t).toContain(w);
+  });
+  it('REG Grace-F-05 PV-only outage explanation', () => {
+    const c = build(makeFixtureResult({ bess: false, genset: false, gensetDependent: false }), ASSUME);
+    expect(secText(c, 'resilience')).toMatch(/Solar alone does not keep the site running/);
+    expect(secText(build(makeFixtureResult(), ASSUME), 'resilience')).not.toMatch(/Solar alone does not/);
+    const r = makeFixtureResult(); r.outage.grid_forming = false; r.design.bess.grid_forming = false;
+    expect(secText(build(r, ASSUME), 'resilience')).toMatch(/not set up as a grid-forming/);
+  });
+  it('REG Grace-F-06 transition type sentence', () => {
+    expect(secText(build(makeFixtureResult(), ASSUME), 'resilience')).toMatch(/break-before-make/);
+    expect(secText(build(makeFixtureResult({ transition: 'seamless' }), ASSUME), 'resilience')).toMatch(/seamless/);
+  });
+  it('REG Grace-F-08 air reviewer', () => {
+    expect(D.QUALIFIED_REVIEWERS.air.reviewer).toMatch(/air-quality regulator/);
+    expect(secText(build(makeFixtureResult(), ASSUME), 'codes_and_standards')).toMatch(/air-quality regulator/);
+    expect(secText(build(makeFixtureResult({ genset: false, gensetDependent: false }), ASSUME), 'codes_and_standards')).not.toMatch(/air-quality regulator/);
+  });
+  it('REG Grace-F-11 export cap and interconnection timing note', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    expect(secText(c, 'codes_and_standards')).toMatch(/hosting capacity/); expect(secText(c, 'codes_and_standards')).toMatch(/six to twelve months/);
+    expect(claimsOf(c).some((x) => x.resultKey === 'annual.export_credit_usd' && /hosting capacity/.test(x.caveat))).toBe(true);
+  });
+  it('REG Grace-F-15 generator reliability caveat only when a genset exists', () => {
+    const g = allText(build(makeFixtureResult({ genset: false, gensetDependent: false }), ASSUME));
+    expect(g).not.toContain(D.GENSET_RELIABILITY_CAVEAT); expect(g).not.toMatch(/fail[- ]to[- ]start/);
+    expect(allText(build(makeFixtureResult(), ASSUME))).toContain(D.GENSET_RELIABILITY_CAVEAT);
+  });
+  it('REG Viktor-F-1 Q&A privacy copy', () => {
+    expect(UI.ASK_COPY.privacy).toMatch(/only the text of your question is sent/);
+    expect(UI.ASK_COPY.privacy).toMatch(/Do not type personal/);
+  });
+  it('REG Elena ITC codes: reasons text and RATE_* on eligible results', () => {
+    const base = (reasons, rate = 0) => { const r = makeFixtureResult({ itcEligible: false }); r.finance.itc.solar = { basis_usd: 1, rate, amount_usd: rate, reasons }; return r; };
+    expect(secText(build(base(['DATE_INVALID']), ASSUME), 'incentives')).toMatch(/year-month-day/);
+    expect(secText(build(base(['PIS_BEFORE_BOC']), ASSUME), 'incentives')).toMatch(/before the construction start date/);
+    expect(secText(build(base(['NO_BASIS']), ASSUME), 'incentives')).toMatch(/no eligible cost/);
+    const e = secText(build(base(['RATE_6_BASE', 'DOMESTIC_CONTENT_2PP'], 0.08), ASSUME), 'incentives');
+    expect(e).toMatch(/eligible: /); expect(e).toMatch(/base rate/); expect(e).toMatch(/domestic-content bonus/); expect(e).not.toMatch(/rate 6 base/i);
+    expect(claimsOf(build(base(['RATE_6_BASE'], 0.08), ASSUME)).find((x) => x.resultKey === 'finance.itc.solar.amount_usd').text).not.toMatch(/not eligible/);
+  });
+  it('REG emissions on-site before/after/delta claims', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    for (const k of ['emissions.onsite_before_kg_co2', 'emissions.onsite_after_kg_co2', 'emissions.onsite_delta_kg_co2']) expect(claimsOf(c).some((x) => x.resultKey === k)).toBe(true);
   });
 });

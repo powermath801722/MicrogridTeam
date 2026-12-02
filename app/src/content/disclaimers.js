@@ -29,10 +29,18 @@ export const QUALIFIED_REVIEWERS = Object.freeze({
   ahj: {
     id: 'ahj',
     reviewer: 'the authority having jurisdiction (AHJ)',
-    covers: 'Permits, fire-code siting of battery storage, generator air permits and operating limits, inspection.',
+    covers: 'Building and fire-code permits, fire-code siting of battery storage, inspection.',
     statement:
       'Code, permit and fire-safety statements are not a code-compliance determination. ' +
       'Confirm requirements with the authority having jurisdiction (AHJ) before design is fixed.',
+  },
+  air: {
+    id: 'air',
+    reviewer: 'the state or local air-quality regulator',
+    covers: 'Air permits for the generator, including operating hours, testing hours and emission limits.',
+    statement:
+      'Generator air-permit statements are not a permit determination. ' +
+      'Confirm the permit path and any operating-hour limits with the air-quality regulator, alongside the authority having jurisdiction.',
   },
   utility: {
     id: 'utility',
@@ -73,7 +81,7 @@ export const DEMAND_UPPER_BOUND_NOTE =
 export const SURVIVAL_CAVEATS = Object.freeze({
   tmy_deterministic_no_genset_failures:
     'Simulated over a typical weather year; an estimate, not a promise of performance in a real outage. Extreme weather is not represented, ' +
-    'and generator fail-to-start and fail-to-run events are not modelled, so real survival can be lower.',
+    'so real survival can be lower.',
 });
 export const SURVIVAL_CAVEAT_FALLBACK =
   'Simulated over a typical weather year; an estimate, not a promise of performance.';
@@ -96,6 +104,104 @@ export const SOLAR_ITC_DEADLINE =
   'Confirm with a qualified tax advisor.';
 
 export const PERMIT_AHJ_NOTE =
-  'Permit and AHJ confirmation required for the generator operating mode shown here.';
+  'Air-permit confirmation with the air-quality regulator and confirmation with the AHJ are required for the generator operating mode shown here.';
 
 export const ENGINEERING_STUDIES_REQUIRED = 'Engineering studies still required.';
+
+/** Grace F-03: the studies that the screening results do not replace. */
+export const ENGINEERING_STUDIES_LIST =
+  'Engineering studies still required include protection coordination, arc-flash, short-circuit, stability, ' +
+  'utility interconnection impact and structural studies.';
+
+/** Ruth F-2 / D4: single point of failure. */
+export const GENSET_DEPENDENT_NOTE =
+  'The resilience goal is met only with the generator in service, so the generator is a single point of failure. ' +
+  'If it fails to start or to run, survival falls to the figure shown for operation without the generator.';
+export const GENSET_DEPENDENT_UNKNOWN_NOTE =
+  'The resilience goal is met only with the generator in service, so the generator is a single point of failure. ' +
+  'Survival without the generator was not evaluated.';
+
+/** Grace F-05: PV alone cannot run the site during an outage. */
+export const PV_ONLY_OUTAGE_NOTE =
+  'Solar alone does not keep the site running in an outage. Without a grid-forming source (a battery inverter set up to form the grid, or a generator), ' +
+  'the solar inverters shut down when the grid fails, as required for utility interconnection, so no critical load is served.';
+export const NOT_GRID_FORMING_NOTE =
+  'The battery is not set up as a grid-forming source, so it cannot start or hold an islanded site on its own; ' +
+  'survival depends on another grid-forming source such as a generator.';
+
+/** Grace F-06: transfer type. */
+export const TRANSITION_NOTES = Object.freeze({
+  break_before_make:
+    'The transfer to backup power is assumed to be break-before-make: critical loads see a brief interruption and restart. ' +
+    'Loads that cannot tolerate that interruption need a different design.',
+  seamless:
+    'A seamless (no-interruption) transfer is assumed. This needs a grid-forming battery inverter and compatible switchgear; ' +
+    'confirm it with the equipment manufacturer and the utility.',
+});
+
+/** Grace F-02 / F-16: battery listing and large-scale fire testing, with editions (edition status V: verify with the AHJ). */
+export const BESS_LISTING_NOTE =
+  'The battery system is expected to be listed to UL 9540, with large-scale fire test data under UL 9540A (sixth edition assumed). ' +
+  'Installation is expected to follow NFPA 855 (2026 edition assumed). Editions in force depend on the local code adoption; the authority having jurisdiction decides.';
+export const BESS_OUTDOOR_FIRE_NOTE =
+  'Outdoor battery siting is assumed. Separation distances, spacing and fire-department access still need confirmation with the authority having jurisdiction. ' +
+  'Confirm that fire detection and protection are included in the battery vendor quote or priced separately.';
+export const BESS_INDOOR_FIRE_NOTE =
+  'Indoor battery siting is assumed, so a fire-protection cost line is included.';
+
+/** Grace F-11: export caps and interconnection timing. */
+export const EXPORT_INTERCONNECTION_NOTE =
+  'The utility may cap exports or limit them by feeder hosting capacity, which would reduce export credit. ' +
+  'Interconnection review and approval commonly take six to twelve months (unverified general range; ask the utility).';
+
+/** Ruth F-3: solar deadline text by situation. */
+export const SOLAR_DEADLINE_DENIED =
+  'Solar tax credit shown as zero: with construction beginning after July 4, 2026, the system must be placed in service by December 31, 2027, and the dates entered miss that deadline. ' +
+  'Confirm with a qualified tax advisor.';
+export const SOLAR_DEADLINE_BINDING =
+  'Solar tax credit depends on the deadline: placed in service after December 31, 2027 is allowed only if construction began by July 4, 2026, which must be shown by physical work or the safe harbor, with continuous progress. ' +
+  'Confirm with a qualified tax advisor.';
+
+/** Ruth F-4: owner tax status and elective pay. */
+export const TAX_STATUS_NOTES = Object.freeze({
+  taxable:
+    'The owner is assumed to be a taxable entity that can use the tax credit and depreciation against its own tax liability. Confirm with a qualified tax advisor.',
+  tax_exempt:
+    'The owner is assumed to be tax-exempt, so the credit would be received through elective (direct) payment under section 6417, which requires IRS pre-filing registration before the return is filed. ' +
+    'Depreciation benefits are not available to a tax-exempt owner, and special rules can apply to larger systems and to domestic content. Confirm with a qualified tax advisor.',
+  unstated:
+    'Owner tax status was not stated, so a taxable owner is assumed. A tax-exempt owner would use elective (direct) payment under section 6417, with IRS pre-filing registration, and could not use depreciation. Confirm with a qualified tax advisor.',
+});
+
+/** Ruth F-10. */
+export const PV_PROFILE_MONEY_CAVEAT = 'Depends on the solar production profile used:';
+export const UPPER_BOUND_PROPAGATES_NOTE =
+  'Upper bound: includes demand-charge savings that assume perfect foresight, so this figure is an upper bound too.';
+
+/** Ruth F-11. */
+export const LCOE_LABEL = 'levelized cost of microgrid-supplied energy (includes battery and controls)';
+export const LCOE_DEFINITION =
+  'Levelized cost of microgrid-supplied energy is discounted lifetime cost divided by discounted lifetime energy supplied by the microgrid. ' +
+  'It includes the battery and controls, so it is not comparable with a solar-only cost per kWh or with the utility rate.';
+
+/** Grace F-15 / Ruth F-1 / ITC reasons. */
+export const NO_GENSET_FOOTNOTE = 'No generator is part of this design, so generator reliability does not apply.';
+
+export const ITC_RATE_TEXT = Object.freeze({
+  RATE_30_PWA: 'prevailing-wage and apprenticeship requirements assumed met',
+  RATE_30_UNDER_1MWAC: 'system assumed to be under one megawatt AC',
+  RATE_6_BASE: 'base rate, because prevailing-wage and apprenticeship requirements are not assumed met and the system is not under one megawatt AC',
+  DOMESTIC_CONTENT_10PP: 'domestic-content bonus from the customer flag, not verified',
+  DOMESTIC_CONTENT_2PP: 'domestic-content bonus from the customer flag, not verified',
+});
+
+/** Cover stamp and warning wording (Ruth F-1). Keyed by engine warning code. */
+export const WARNING_TEXT = Object.freeze({
+  BESS_PACK_PRICE: 'The battery cost entered looks like a pack price, not an installed price; installed cost, and therefore the economics, may be understated.',
+  DEGRADATION_OFF: 'Degradation of the solar array and battery is switched off; later-year savings and returns are overstated.',
+  BENCHMARK_STALE: 'The cost benchmark is older than the analysis year supports; refresh prices with current quotes.',
+});
+export const STAMP_PREFIX = 'Provisional figures: ';
+export const WARNINGS_HEADING = 'Warnings and limitations';
+export const WARNINGS_INTRO = 'The engine raised the warnings below. Each may qualify the figures it relates to.';
+export const WARNINGS_EMPTY = 'The engine raised no warnings for this design.';
