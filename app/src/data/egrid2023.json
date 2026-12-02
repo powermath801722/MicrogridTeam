@@ -1,0 +1,211 @@
+{
+  "source": "S31",
+  "edition": "eGRID2023",
+  "revision": "Revision 2 (released 2025-06-12)",
+  "unit": "lb/MWh",
+  "pollutant": "CO2e",
+  "retrieved": "2026-12-01",
+  "retrieved_from": [
+    "https://www.epa.gov/egrid/summary-data",
+    "https://www.epa.gov/system/files/documents/2025-06/summary_tables_rev2.pdf"
+  ],
+  "note": "Table 1 'Subregion Output Emission Rates (eGRID2023)': total output and non-baseload output CO2e rates, as published (1 decimal); total output cross-checked against the 3-decimal web table. 'us_average' is the U.S. row and is not a selectable subregion. Owner: tariff-incentive-analyst.",
+  "subregions": {
+    "AKGD": {
+      "name": "ASCC Alaska Grid",
+      "total_output_co2e_lb_per_mwh": 905.1,
+      "nonbaseload_co2e_lb_per_mwh": 1085.0,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "AKMS": {
+      "name": "ASCC Miscellaneous",
+      "total_output_co2e_lb_per_mwh": 522.4,
+      "nonbaseload_co2e_lb_per_mwh": 1553.7,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "AZNM": {
+      "name": "WECC Southwest",
+      "total_output_co2e_lb_per_mwh": 706.2,
+      "nonbaseload_co2e_lb_per_mwh": 1179.1,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "CAMX": {
+      "name": "WECC California",
+      "total_output_co2e_lb_per_mwh": 430.0,
+      "nonbaseload_co2e_lb_per_mwh": 961.2,
+      "status": "H",
+      "verified_against": "docs/09 table + EPA summary tables rev2"
+    },
+    "ERCT": {
+      "name": "ERCOT All",
+      "total_output_co2e_lb_per_mwh": 736.6,
+      "nonbaseload_co2e_lb_per_mwh": 1247.5,
+      "status": "H",
+      "verified_against": "docs/09 table + EPA summary tables rev2"
+    },
+    "FRCC": {
+      "name": "FRCC All",
+      "total_output_co2e_lb_per_mwh": 784.8,
+      "nonbaseload_co2e_lb_per_mwh": 984.4,
+      "status": "H",
+      "verified_against": "docs/09 table + EPA summary tables rev2"
+    },
+    "HIMS": {
+      "name": "HICC Miscellaneous",
+      "total_output_co2e_lb_per_mwh": 1133.3,
+      "nonbaseload_co2e_lb_per_mwh": 1608.2,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "HIOA": {
+      "name": "HICC Oahu",
+      "total_output_co2e_lb_per_mwh": 1498.9,
+      "nonbaseload_co2e_lb_per_mwh": 1764.6,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "MROE": {
+      "name": "MRO East",
+      "total_output_co2e_lb_per_mwh": 1405.0,
+      "nonbaseload_co2e_lb_per_mwh": 1711.7,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "MROW": {
+      "name": "MRO West",
+      "total_output_co2e_lb_per_mwh": 926.6,
+      "nonbaseload_co2e_lb_per_mwh": 1788.6,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "NEWE": {
+      "name": "NPCC New England",
+      "total_output_co2e_lb_per_mwh": 543.2,
+      "nonbaseload_co2e_lb_per_mwh": 889.3,
+      "status": "H",
+      "verified_against": "docs/09 table + EPA summary tables rev2"
+    },
+    "NWPP": {
+      "name": "WECC Northwest",
+      "total_output_co2e_lb_per_mwh": 635.3,
+      "nonbaseload_co2e_lb_per_mwh": 1623.0,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "NYCW": {
+      "name": "NPCC NYC/Westchester",
+      "total_output_co2e_lb_per_mwh": 865.7,
+      "nonbaseload_co2e_lb_per_mwh": 978.0,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "NYLI": {
+      "name": "NPCC Long Island",
+      "total_output_co2e_lb_per_mwh": 1189.3,
+      "nonbaseload_co2e_lb_per_mwh": 1319.4,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "NYUP": {
+      "name": "NPCC Upstate NY",
+      "total_output_co2e_lb_per_mwh": 242.8,
+      "nonbaseload_co2e_lb_per_mwh": 911.8,
+      "status": "H",
+      "verified_against": "docs/09 table + EPA summary tables rev2"
+    },
+    "PRMS": {
+      "name": "Puerto Rico Miscellaneous",
+      "total_output_co2e_lb_per_mwh": 1548.5,
+      "nonbaseload_co2e_lb_per_mwh": 1642.0,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "RFCE": {
+      "name": "RFC East",
+      "total_output_co2e_lb_per_mwh": 599.2,
+      "nonbaseload_co2e_lb_per_mwh": 1180.5,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "RFCM": {
+      "name": "RFC Michigan",
+      "total_output_co2e_lb_per_mwh": 976.0,
+      "nonbaseload_co2e_lb_per_mwh": 1517.6,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "RFCW": {
+      "name": "RFC West",
+      "total_output_co2e_lb_per_mwh": 916.1,
+      "nonbaseload_co2e_lb_per_mwh": 1768.0,
+      "status": "H",
+      "verified_against": "docs/09 table + EPA summary tables rev2"
+    },
+    "RMPA": {
+      "name": "WECC Rockies",
+      "total_output_co2e_lb_per_mwh": 1042.5,
+      "nonbaseload_co2e_lb_per_mwh": 1628.8,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "SPNO": {
+      "name": "SPP North",
+      "total_output_co2e_lb_per_mwh": 867.7,
+      "nonbaseload_co2e_lb_per_mwh": 1904.5,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "SPSO": {
+      "name": "SPP South",
+      "total_output_co2e_lb_per_mwh": 875.6,
+      "nonbaseload_co2e_lb_per_mwh": 1482.4,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "SRMV": {
+      "name": "SERC Mississippi Valley",
+      "total_output_co2e_lb_per_mwh": 741.7,
+      "nonbaseload_co2e_lb_per_mwh": 1149.4,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "SRMW": {
+      "name": "SERC Midwest",
+      "total_output_co2e_lb_per_mwh": 1248.6,
+      "nonbaseload_co2e_lb_per_mwh": 1831.1,
+      "status": "H",
+      "verified_against": "docs/09 table + EPA summary tables rev2"
+    },
+    "SRSO": {
+      "name": "SERC South",
+      "total_output_co2e_lb_per_mwh": 846.0,
+      "nonbaseload_co2e_lb_per_mwh": 1392.3,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "SRTV": {
+      "name": "SERC Tennessee Valley",
+      "total_output_co2e_lb_per_mwh": 903.3,
+      "nonbaseload_co2e_lb_per_mwh": 1676.0,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    },
+    "SRVC": {
+      "name": "SERC Virginia/Carolina",
+      "total_output_co2e_lb_per_mwh": 596.3,
+      "nonbaseload_co2e_lb_per_mwh": 1293.3,
+      "status": "H",
+      "verified_against": "EPA summary tables rev2 (PDF) and summary-data page (total output)"
+    }
+  },
+  "us_average": {
+    "name": "U.S. average",
+    "total_output_co2e_lb_per_mwh": 770.9,
+    "nonbaseload_co2e_lb_per_mwh": 1379.2,
+    "status": "H",
+    "verified_against": "docs/09 table + EPA summary tables rev2"
+  }
+}
