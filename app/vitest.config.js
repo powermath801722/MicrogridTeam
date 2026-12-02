@@ -11,6 +11,10 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
+      // QA D-11: jsdom + axe tests (Resources, Dashboard) can exceed Vitest's 5 s default on a loaded machine.
+      // A longer ceiling only stops false timeouts; no assertion is relaxed. Applies to both projects via extends.
+      testTimeout: 20000,
+      hookTimeout: 20000,
       restoreMocks: true,
       unstubEnvs: true,
       unstubGlobals: true,

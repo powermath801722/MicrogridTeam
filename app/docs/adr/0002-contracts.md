@@ -1,6 +1,7 @@
 # ADR 0002: Module interfaces and data contracts (v1)
 
 - **Status:** accepted (v1), 2026-12-01. Changes need a new revision of this ADR, with the orchestrator's agreement.
+- **Amended by:** [ADR 0004](0004-fix-round-contract-changes.md) (fix-round additions, 2026-12-02).
 - **Author:** systems-architect (Rosa, ARC-1)
 - **Precedence tier applied:** 2 (engineering-math correctness) for units, time base and determinism; 4 (security) for function I/O.
 - **Basis:** docs/10 §10.3 (schemas), §10.4 (Q&A), §10.7 (failure modes); docs/06 §6.2–6.5; app/docs/requirements.md (REQ IDs cited inline).
@@ -82,7 +83,7 @@ There are three channels. Never use `alert`, `console.error` as control flow, or
 
 | Channel | Shape | Used for | Who |
 |---|---|---|---|
-| **Validation errors** (returned) | `{ ok: false, errors: ValidationError[] }` | Bad user input: bounds, missing required fields, bad CSV rows, unknown units | `schema.js`, `load.js` (`parseLoadCsv`), `tariff.js` (`validateTariff`) |
+| **Validation errors** (returned) | `{ ok: false, errors: ValidationError[] }` | Bad user input: bounds, missing required fields, bad CSV rows, unknown units | `schema.js`, `ingest/index.js` (`parseIntervalCsv`, strict via `worker.parseCsvStrict`; ADR 0004), `tariff.js` (`validateTariff`) |
 | **EngineError** (thrown) | `class EngineError extends Error { code; path; details }` | Contract violations *inside* the engine (wrong array length, NaN produced, impossible state). These are bugs, not user errors. | Any engine module. `index.js` catches them and converts them to `{ ok:false, errors:[{code:'ENGINE_'+code, …}] }`. |
 | **Warnings** (returned in Result) | `Warning` | Non-blocking findings: clipped critical load, solar deadline, permit flag, boundary optimum, degradation off, pack-price guard | Every module returns `warnings: Warning[]` and `index.js` concatenates them in module order |
 
@@ -318,10 +319,9 @@ export function pvDegradationFactor({ year, pv_per_yr }) → number        // 1 
 ### 3.2 `src/engine/load.js` (owner: load-resilience-analyst). REQ-ENG-01, REQ-ENG-04, REQ-DAT-02
 
 ```js
-export function parseLoadCsv(text, { byte_length } = {})
-  → { ok: true, year: number, site_kw: F64[8760], critical_kw: F64[8760]|null, rows: 8760, dropped_feb29: boolean, warnings: Warning[] }
-  | { ok: false, errors: ValidationError[] }   // first failing row only for per-row errors; row = 1-based DATA row (header excluded), line = 1-based file line
-// byte_length > CSV_MAX_BYTES ⇒ CSV_TOO_LARGE before parsing. Headers case-insensitive: timestamp_lst, site_kw, critical_kw (optional).
+// Superseded (ADR 0004, D2): parseLoadCsv has been removed. The ONE CSV parser is
+//   src/engine/ingest/index.js parseIntervalCsv(text, { byte_length, max_gap_fraction, max_gap_hours }) → toSiteLoad(parsed),
+// called in STRICT mode (max_gap_fraction 0, max_gap_hours 0) by worker.parseCsvStrict. See §3.13 for the reply shape.
 export function resolveCriticalLoad({ site_kw, mode, percent, flat_kw, hourly_kw })
   → { critical_kw: F64[8760], clipped_hours: number, warnings: Warning[] }   // clips critical to site load (REQ-ENG-04 AC3)
 export function loadStats(kw) → { annual_kwh, peak_kw, peak_hour, average_kw, min_kw }
@@ -501,7 +501,7 @@ Worker message protocol. Every message carries `id`, a string chosen by the clie
 | → worker | `{ type: 'size', id, site, design, assumptions, options: { budget_cap_usd } }` |
 | ← worker | `{ type: 'progress', id, done, total }` (≤ 1 message per 2 % of progress), then `{ type: 'sizing', id, sizing }` |
 | → worker | `{ type: 'parse_csv', id, text, byte_length }` |
-| ← worker | `{ type: 'csv', id, parsed }` (the `parseLoadCsv` output, with `site_kw`/`critical_kw` as `number[]`) |
+| ← worker | `{ type: 'csv', id, parsed }` (the `worker.parseCsvStrict` output: `parseIntervalCsv` strict + `toSiteLoad`; `ok, rows, year, data_year, site_kw, critical_kw` as `number[]`, `dropped_feb29, warnings`, or `ok: false, errors` with `row`/`line`; ADR 0004) |
 | ← worker | `{ type: 'error', id, error: { code, message } }` (unexpected exception only) |
 
 Client helper used by the frontend. The client is created once per app:

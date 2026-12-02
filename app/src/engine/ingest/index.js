@@ -1,6 +1,6 @@
 // ingest/index.js: interval-data CSV parser and validator.
 // Owner: data-schema-engineer (Sam). Skill: load-data-ingestion. Requirements: REQ-DAT-02, REQ-SEC-03, REQ-NEG-02, REQ-NEG-03.
-// Contract: ADR 0002 section 3.2 (parseLoadCsv output shape) and section 0.1 (8,760 h, local standard time, hour-beginning).
+// Contract: ADR 0002 section 3.13 and ADR 0004 (strict parseIntervalCsv reply shape) and section 0.1 (8,760 h, local standard time, hour-beginning).
 //
 // What it does
 //   * Header (case-insensitive): a timestamp column (timestamp_lst, timestamp, datetime, time, date), one site column

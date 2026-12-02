@@ -6,7 +6,7 @@ A web app that sizes, simulates and prices solar + battery + generator microgrid
 
 ## Documents
 
-- Architecture decisions: [ADR index](docs/adr/README.md) ([0001 stack](docs/adr/0001-stack.md), [0002 contracts](docs/adr/0002-contracts.md), [0003 Netlify and keys](docs/adr/0003-netlify-and-keys.md))
+- Architecture decisions: [ADR index](docs/adr/README.md) ([0001 stack](docs/adr/0001-stack.md), [0002 contracts](docs/adr/0002-contracts.md), [0003 Netlify and keys](docs/adr/0003-netlify-and-keys.md), [0004 fix-round contract changes](docs/adr/0004-fix-round-contract-changes.md))
 - [Requirements](docs/requirements.md) (open human decisions H-1..H-6 are in section 4)
 - [Test plan](docs/test-plan.md)
 - [Security and privacy](docs/security.md)
