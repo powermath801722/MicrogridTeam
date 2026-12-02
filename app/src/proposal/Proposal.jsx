@@ -14,42 +14,30 @@ import { sanitizeBranding } from './branding.js';
 import { BANNERS, LABELS, APP_NAME } from '../content/ui.js';
 import { ENGINEERING_STUDIES_REQUIRED, NOT_ADVICE_LONG, QUALIFIED_REVIEWERS } from '../content/disclaimers.js';
 import { DATA_SOURCES } from '../data/resources.js';
+import { codeItemsFor } from '../content/codes.js';
+import { warnItems, coverStampLines, placeWarnings, codeFlags } from './warnings.js';
 import { SurvivalChart } from '../charts/Charts.jsx';
 import '../charts/charts.css';
 
-// Optional codes content (codes-standards-reviewer, wave 4). import.meta.glob yields {} when the file is absent.
-const codesModules = import.meta.glob('../content/codes.js', { eager: true });
-const codesModule = Object.values(codesModules)[0] ?? null;
-
 const SOURCE_STATUS = Object.fromEntries(DATA_SOURCES.map((s) => [s.id, s.status]));
 
-function codeItems(mod) {
-  if (!mod) return [];
-  const raw = mod.CODES ?? mod.CODE_ITEMS ?? mod.default ?? Object.values(mod).find(Array.isArray);
-  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? Object.values(raw) : [];
-  return list.map((it) => {
-    if (typeof it === 'string') return { title: it, body: '' };
-    if (!it || typeof it !== 'object') return null;
-    const title = [it.id, it.title ?? it.name ?? it.standard].filter((x) => typeof x === 'string').join(': ');
-    const body = [it.summary, it.text, it.description, it.note, it.notes, it.statement].find((x) => typeof x === 'string') ?? '';
-    return title || body ? { title, body } : null;
-  }).filter(Boolean);
-}
+const WarnNote = ({ w }) => <span className="mp-claim-warn" data-warning-code={w.code}>{`Warning ${w.code}: ${w.message}`}</span>;
 
-const Claim = ({ claim }) => (
+const Claim = ({ claim, warns = [] }) => (
   <li className="mp-claim" data-result-key={claim.resultKey}>
     <span className="mp-claim-text">{claim.text}</span>
     <span className="mp-tier" title="Load-data tier">{` [${claim.dataTier}]`}</span>
     {claim.caveat ? <span className="mp-caveat">{claim.caveat}</span> : null}
+    {warns.map((w, i) => <WarnNote key={`${w.code}-${i}`} w={w} />)}
   </li>
 );
 
-function CopySection({ section, children, first }) {
+function CopySection({ section, children, first, placed }) {
   return (
     <section className={`mp-section${first ? ' mp-first' : ''}`} id={`mp-${section.id}`} aria-labelledby={`mp-${section.id}-h`}>
       <h2 id={`mp-${section.id}-h`}>{section.heading}</h2>
       {section.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
-      {section.claims.length ? <ul className="mp-claims">{section.claims.map((c, i) => <Claim key={`${c.resultKey}-${i}`} claim={c} />)}</ul> : null}
+      {section.claims.length ? <ul className="mp-claims">{section.claims.map((c, i) => <Claim key={`${c.resultKey}-${i}`} claim={c} warns={placed?.get(`${section.id}:${i}`)} />)}</ul> : null}
       {children}
     </section>
   );
@@ -67,7 +55,8 @@ function Table({ caption, head, rows, className = '' }) {
 
 function PricingTable({ priced, itc }) {
   const rows = priced.lines.map((l) => [
-    l.label, l.basis.label, formatUsd(l.cost_usd), formatUsd(l.price_display_usd),
+    l.label, l.basis.label, l.basis.kind === 'benchmark' && l.benchmark_year != null ? String(l.benchmark_year) : 'n/a',
+    formatUsd(l.cost_usd), formatUsd(l.price_display_usd),
   ]);
   return (
     <div className="mp-block">
@@ -76,7 +65,7 @@ function PricingTable({ priced, itc }) {
         {`Price per line is the engine cost plus a markup of ${formatPct(priced.markup)}; lines are rounded half-up to $100 (to $10 under $10,000) and the total is the sum of the rounded lines. `}
         Each line shows its basis: a benchmark with its source, a vendor quote, or a user assumption.
       </p>
-      <Table caption="Installed price by line" head={['Item', 'Basis', 'Engine cost', 'Price']} rows={rows} className="mp-pricing" />
+      <Table caption="Installed price by line" head={['Item', 'Basis', 'Benchmark year', 'Engine cost', 'Price']} rows={rows} className="mp-pricing" />
       <p className="mp-total"><strong>{`Total price (sum of rounded lines): ${formatUsd(priced.total_display_usd)}`}</strong></p>
       <p className="mp-itc-line">{`${itc.label}: ${formatUsd(itc.amount_usd)}`}</p>
     </div>
@@ -122,7 +111,10 @@ export default function Proposal({ result, assumptions, branding }) {
   const itc = incentiveLine(result);
   const byId = Object.fromEntries(copy.sections.map((s) => [s.id, s]));
   const get = (k) => resolveResultKey(result, k);
-  const codes = codeItems(codesModule);
+  const codes = codeItemsFor(codeFlags(result)).map((it) => ({ title: it.title, body: it.summary }));
+  const warns = warnItems(result);
+  const placed = placeWarnings(copy.sections, warns);
+  const stamp = coverStampLines(result);
   const bannerOn = get('finance.itc.deadline_banner') === true;
   const screening = get('labels.screening') === true;
   const styleVars = { '--mp-accent': b.accent_color, '--mp-accent-text': b.accent_text };
@@ -150,7 +142,7 @@ export default function Proposal({ result, assumptions, branding }) {
     [get('emissions.location_based.method_label') ?? 'Location-based', formatTonnes(get('emissions.location_based.before_kg_co2e')), formatTonnes(get('emissions.location_based.after_kg_co2e'))],
   ];
 
-  const renderCopy = (id, children, first) => (byId[id] ? <CopySection key={id} section={byId[id]} first={first}>{children}</CopySection> : null);
+  const renderCopy = (id, children, first) => (byId[id] ? <CopySection key={id} section={byId[id]} first={first} placed={placed}>{children}</CopySection> : null);
 
   return (
     <div className="mp-root" style={styleVars}>
@@ -176,6 +168,7 @@ export default function Proposal({ result, assumptions, branding }) {
             {b.date_iso ? <><dt>Date</dt><dd>{b.date_iso}</dd></> : null}
             <dt>Load data tier</dt><dd>{String(get('labels.load_tier'))}</dd>
           </dl>
+          {stamp.map((t, i) => <p key={i} className="mp-stamp" data-testid="cover-stamp" role="note">{t}</p>)}
           {result.site?.synthetic ? <p className="mp-banner mp-banner-warn">{BANNERS.synthetic}</p> : null}
           {screening ? <p className="mp-banner mp-banner-warn">{BANNERS.screening}</p> : null}
           {byId.cover?.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
@@ -230,6 +223,22 @@ export default function Proposal({ result, assumptions, branding }) {
             <p className="mp-note">Status key: H verified against a primary source; M secondary source; V unverified. User and quote entries carry no source status.</p>
           </div>
         ))}
+        <section className="mp-section" id="mp-warnings" aria-labelledby="mp-warnings-h">
+          <h2 id="mp-warnings-h">Warnings and limitations</h2>
+          {warns.length === 0 ? <p>The engine raised no warnings for this design.</p> : (
+            <>
+              <p>The engine raised the following warnings. Each is shown as stated by the engine and may qualify the figures above.</p>
+              <ul className="mp-warn-list">
+                {warns.map((w, i) => (
+                  <li key={`${w.code}-${i}`} data-warning-code={w.code}>
+                    <strong>{w.code}</strong>{`: ${w.message}`}
+                    {w.result_key ? <span className="mp-caveat">{`Applies to: ${w.result_key}`}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
         {renderCopy('next_steps')}
 
         <section className="mp-section" id="mp-disclaimers" aria-labelledby="mp-disclaimers-h">

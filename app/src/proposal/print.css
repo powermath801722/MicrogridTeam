@@ -29,7 +29,18 @@
 .mp-table caption { text-align: left; font-weight: 600; padding-bottom: 0.3rem; }
 .mp-table th, .mp-table td { border: 1px solid var(--mp-line); padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .mp-table thead th { background: var(--mp-accent); color: var(--mp-accent-text); }
-.mp-pricing td:nth-child(3), .mp-pricing td:nth-child(4) { text-align: right; white-space: nowrap; }
+.mp-pricing td:nth-child(4), .mp-pricing td:nth-child(5) { text-align: right; white-space: nowrap; }
+.mp-claim-warn { display: block; margin-top: 0.2rem; padding: 0.25rem 0.5rem; border-left: 4px solid var(--mp-warn-fg); background: var(--mp-warn-bg); color: var(--mp-warn-fg); font-size: 0.88em; overflow-wrap: anywhere; }
+.mp-warn-list { padding-left: 1.1rem; }
+.mp-warn-list li { margin-bottom: 0.5rem; overflow-wrap: anywhere; }
+.mp-stamp { border: 3px double var(--mp-warn-fg); background: var(--mp-warn-bg); color: var(--mp-warn-fg); padding: 0.6rem 0.8rem; font-weight: 700; }
+/* Chart theme variables: charts.css defines them only under .mfs-dash, which the proposal does not use.
+   Light values mirror charts.css so the survival chart resolves its colours inside the proposal and in print. */
+.mp-root {
+  --d-bg: #ffffff; --d-surface: #f6f7f9; --d-fg: #1a1d21; --d-muted: #4b5563; --d-border: #c3c8d0; --d-focus: #1d4ed8;
+  --d-pv: #b45309; --d-bess: #0f766e; --d-grid: #1d4ed8; --d-genset: #7e22ce; --d-load: #1a1d21;
+  --d-before: #4b5563; --d-after: #be185d; --d-ok: #166534; --d-warn: #92400e; --d-bad: #b91c1c; --d-info: #1e40af;
+}
 .mp-itc-line { border: 1px dashed var(--mp-fg); padding: 0.5rem 0.7rem; }
 .mp-note { color: var(--mp-muted); font-size: 0.88em; }
 .mp-print-footer { display: none; }

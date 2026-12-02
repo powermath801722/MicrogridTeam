@@ -59,7 +59,7 @@ export function priceLines(capexLines, markup = MARKUP_DEFAULT, { contingency = 
   if (!c.ok) throw new RangeError(c.error);
   const src = Array.isArray(capexLines) ? capexLines : [];
   const costTotal = src.reduce((s, l) => s + (Number.isFinite(l?.cost_usd) ? l.cost_usd : 0), 0);
-  const base = src.map((l) => ({ id: l.id, label: l.label, source: l.source ?? null, basis: priceBasis(l), cost_usd: Number.isFinite(l.cost_usd) ? l.cost_usd : 0 }));
+  const base = src.map((l) => ({ id: l.id, label: l.label, source: l.source ?? null, basis: priceBasis(l), benchmark_year: Number.isFinite(l.benchmark_year) ? l.benchmark_year : null, cost_usd: Number.isFinite(l.cost_usd) ? l.cost_usd : 0 }));
   if (c.value > 0) {
     base.push({ id: 'contingency', label: `Contingency (${c.value * 100}% of cost lines)`, source: 'user', basis: priceBasis({ source: 'user' }), cost_usd: c.value * costTotal });
   }

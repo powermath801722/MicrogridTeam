@@ -81,6 +81,56 @@ describe('Proposal', () => {
   });
 });
 
+describe('fix round regressions', () => {
+  const W = (code, result_key, severity = 'warn') => ({ code, severity, module: 'finance', message: `msg ${code}`, ...(result_key ? { result_key } : {}) });
+  it('REG Ruth-F-1 warnings section lists every warn item, placed by result_key; info items are omitted', () => {
+    const r = withCapex(makeFixtureResult());
+    r.warnings = [W('ITC_FEOC_REQUIRED', 'finance.itc'), W('FUEL_PRICE_MISSING', 'finance.cashflows'), W('NO_KEY'), W('JUST_INFO', null, 'info')];
+    const { container } = render(<Proposal result={r} assumptions={A} branding={B} />);
+    const sec = container.querySelector('#mp-warnings');
+    expect(sec.querySelector('h2').textContent).toBe('Warnings and limitations');
+    expect([...sec.querySelectorAll('li')].map((li) => li.getAttribute('data-warning-code'))).toEqual(['ITC_FEOC_REQUIRED', 'FUEL_PRICE_MISSING', 'NO_KEY']);
+    const inline = container.querySelector('#mp-incentives .mp-claim-warn');
+    expect(inline.textContent).toMatch(/ITC_FEOC_REQUIRED: msg ITC_FEOC_REQUIRED/);
+    expect(container.textContent).not.toMatch(/JUST_INFO/);
+  });
+  it('REG Ruth-F-1 cover stamp appears for BESS_PACK_PRICE or DEGRADATION_OFF only', () => {
+    const r = withCapex(makeFixtureResult());
+    const none = render(<Proposal result={r} assumptions={A} branding={B} />);
+    expect(none.container.querySelector('[data-testid="cover-stamp"]')).toBeNull();
+    cleanup();
+    const r2 = withCapex(makeFixtureResult());
+    r2.warnings = [W('BESS_PACK_PRICE', 'finance.capex_lines'), W('DEGRADATION_OFF', null)];
+    const { container } = render(<Proposal result={r2} assumptions={A} branding={B} />);
+    expect(container.querySelectorAll('#mp-cover [data-testid="cover-stamp"]').length).toBeGreaterThan(0);
+  });
+  it('REG Grace-F-14 codes are filtered by design flags', () => {
+    const r = withCapex(makeFixtureResult()); r.design.genset.rated_kw = 0; r.design.bess.kw = 0; r.design.pv.kwdc = 0;
+    const { container } = render(<Proposal result={r} assumptions={A} branding={B} />);
+    const t = container.querySelector('.mp-codes').textContent;
+    expect(t).not.toMatch(/UL 9540A/);
+    expect(t).not.toMatch(/CS-14|emergency generator needs an NFPA 110 Level/);
+    expect(t).toMatch(/FERC Order No. 2222/);
+    cleanup();
+    const full = render(<Proposal result={withCapex(makeFixtureResult())} assumptions={A} branding={B} />);
+    expect(full.container.querySelector('.mp-codes').textContent).toMatch(/UL 9540A/);
+  });
+  it('REG Ruth-F-7 pricing table shows the benchmark year', () => {
+    const { container } = render(<Proposal result={withCapex(makeFixtureResult())} assumptions={A} branding={B} />);
+    expect([...container.querySelectorAll('.mp-pricing thead th')].map((t) => t.textContent)).toContain('Benchmark year');
+    const rows = [...container.querySelectorAll('.mp-pricing tbody tr')];
+    expect(rows[0].textContent).toMatch(/2024/);
+    expect(rows[1].querySelectorAll('td')[1].textContent).toBe('n/a');
+  });
+  it('REG Mei-note chart theme variables resolve inside .mp-root', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(`${process.cwd()}/src/proposal/print.css`, 'utf8');
+    const block = css.match(/\.mp-root \{[^}]*--d-pv[^}]*\}/);
+    expect(block).not.toBeNull();
+    for (const v of ['--d-fg', '--d-pv', '--d-bess', '--d-grid', '--d-genset', '--d-load', '--d-before', '--d-after', '--d-ok', '--d-warn', '--d-bad']) expect(block[0]).toContain(`${v}:`);
+  });
+});
+
 describe('sanitizeBranding', () => {
   it('validates colour, logo and date', () => {
     expect(sanitizeBranding({ accent_color: '#ABCDEF' }).accent_color).toBe('#abcdef');
