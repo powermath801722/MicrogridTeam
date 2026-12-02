@@ -19,6 +19,12 @@ Release gate on `main`, checked on a clean `npm ci`:
 - `python3 scripts/team/validate.py`: PASS.
 - Playwright smoke test: 40/40, including 360 px and the PDF print check.
 
+**Added after v1:**
+- `course/original-vs-revised.md` maps each line of the course's Step 12 to where it's met, and lists what the deeper version added on top.
+- `course/step-12-prompts.md` now marks each part of its prompts **[course]** or **[deeper]**.
+- `course/all-step-prompts.md` has deeper microgrid versions of Steps 3–11.
+- `docs/artifacts/real/` holds real public data, used as the 4th sample site `tampa-outpatient-real`: NREL ComStock 2018 Tampa outpatient load [S57] and Tampa Electric GSD January 2026 tariff [S58–S59].
+
 ## 2. Next steps (12D)
 
 1. **Deploy (human only).** Follow the "Deploy to Netlify" steps in `app/README.md`:
