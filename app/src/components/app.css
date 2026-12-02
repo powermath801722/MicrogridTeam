@@ -61,7 +61,7 @@ legend { font-weight: 700; padding: 0 .4rem; }
 .mg-field-invalid input, .mg-field-invalid select, .mg-field-invalid textarea { border-color: var(--mg-error); border-width: 2px; }
 .mg-hint { color: var(--mg-muted); font-size: .9rem; margin: .2rem 0; }
 .mg-error { color: var(--mg-error); font-weight: 600; margin: .2rem 0; }
-.mg-code { color: var(--mg-muted); font-size: .85em; }
+.mg-code { color: var(--mg-muted); font-size: .85em; overflow-wrap: anywhere; word-break: break-word; }
 button, .mg-button { font: inherit; padding: .55rem 1rem; min-height: 44px; border: 1px solid var(--mg-accent); border-radius: 4px; background: var(--mg-bg); color: var(--mg-accent); cursor: pointer; text-decoration: none; display: inline-block; }
 button.mg-primary { background: var(--mg-accent); color: var(--mg-accent-fg); }
 button:disabled { opacity: .6; cursor: not-allowed; }

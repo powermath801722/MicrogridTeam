@@ -9,7 +9,7 @@ const dashboardLoaders = import.meta.glob('../charts/Dashboard.jsx');
 const key = Object.keys(dashboardLoaders)[0];
 const Dashboard = key ? lazy(dashboardLoaders[key]) : null;
 
-function Fallback({ result }) {
+export function Fallback({ result }) {
   const f = result.finance || {};
   return (
     <section aria-labelledby="fallback-h">
@@ -20,7 +20,18 @@ function Fallback({ result }) {
         <dd>{f.npv_usd == null ? 'n/a' : `${Math.round(f.npv_usd).toLocaleString('en-US')} USD`}</dd>
         <dt>Share of outage start times survived</dt>
         <dd>{result.outage ? `${Math.round(result.outage.fraction_survived * 1000) / 10} %` : 'n/a'}</dd>
+        {result.outage && result.outage.fraction_survived_without_genset != null ? (
+          <>
+            <dt>Share survived without the generator</dt>
+            <dd>{Math.round(result.outage.fraction_survived_without_genset * 1000) / 10} %</dd>
+          </>
+        ) : null}
       </dl>
+      {result.outage && result.outage.genset_dependent ? (
+        <p className="mg-banner mg-banner-warn" role="status">
+          The outage goal is met only while the generator runs. If the generator fails, the goal is not met: a single point of failure.
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -53,6 +53,16 @@ export default function CsvUpload({ onParsed }) {
     setState({ phase: 'parsing', errors: [], parsed: null, fileName: file.name });
     try {
       const text = await readText(file);
+      // UTF-16 (or binary) decoded as UTF-8 shows NUL or replacement characters.
+      if (text.includes('\u0000') || text.includes('\uFFFD')) {
+        setState({
+          phase: 'error',
+          fileName: file.name,
+          parsed: null,
+          errors: [{ code: 'CSV_ENCODING', message: 'This file does not look like UTF-8 text (it may be UTF-16 or a binary file). In Excel choose "Save as" and pick "CSV UTF-8 (Comma delimited)", then upload it again.' }],
+        });
+        return;
+      }
       const engine = await services.getEngine();
       if (!engine) throw new Error('The analysis engine is not available in this build.');
       const parsed = await engine.parseCsv(text, file.size);

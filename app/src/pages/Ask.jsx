@@ -3,6 +3,7 @@ import { useServices } from '../components/AppState.jsx';
 import { ASK_COPY } from '../content/ui.js';
 
 const MAX_CHARS = 500;
+const ASK_PRIVACY_FALLBACK = 'Your question is sent to our server and to an AI model provider to find an answer in the project documents. Do not enter personal, confidential or site-identifying information.';
 
 // User-facing text for each error (the server message is shown too, as text only).
 function describeError(status, code, serverMessage) {
@@ -67,6 +68,7 @@ export default function Ask() {
     <div>
       <h1>{ASK_COPY.title}</h1>
       <p className="mg-disclaimer">{ASK_COPY.disclaimer}</p>
+      <p className="mg-hint" data-testid="ask-privacy">{ASK_COPY.privacy || ASK_PRIVACY_FALLBACK}</p>
       <form onSubmit={submit} aria-label="Ask a question">
         <div className={`mg-field ${tooLong ? 'mg-field-invalid' : ''}`}>
           <label htmlFor="ask-q">Your question</label>

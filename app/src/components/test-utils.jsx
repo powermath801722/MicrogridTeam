@@ -29,6 +29,7 @@ export function fakeBundle() {
       schema_version: 'assumptions/1',
       horizon_years: { value: 25, unit: 'yr', source: 'user' },
       discount_rate: { value: 0.07, unit: 'fraction', source: 'S18' },
+      tax_rate: { value: 0, unit: 'fraction', source: 'user', note: 'Tax-exempt owner assumed (user assumption).' },
       escalation: { electricity: { value: 0.025, unit: 'fraction/yr', source: 'S25' } },
       capex: { bess_usd_per_kwh: { value: 550, unit: 'USD/kWh', source: 'S16' }, pv_roof_usd_per_wdc: { value: 1.8, unit: 'USD/Wdc', source: 'S16' } },
       fuel: { diesel_usd_per_gal: { value: 4, unit: 'USD/gal', source: 'user' } },

@@ -18,6 +18,21 @@ const val = (qv) => (qv && typeof qv === 'object' && 'value' in qv ? qv.value : 
 const pct = (fraction) => (fraction === null || fraction === undefined ? '' : String(Math.round(Number(val(fraction)) * 10000) / 100));
 export const slugify = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
 
+/**
+ * Owner tax status is pre-selected ONLY when the loaded bundle says so (explicit assumptions.tax_status, or a
+ * zero tax_rate whose note names a tax-exempt owner, as the sample sites do). Otherwise '' = the user must choose.
+ */
+export function taxStatusOf(a) {
+  if (a && (a.tax_status === 'tax_exempt' || a.tax_status === 'taxable')) return a.tax_status;
+  const t = a && a.tax_rate;
+  if (t && Number(t.value) === 0 && /tax-exempt/i.test(String(t.note || ''))) return 'tax_exempt';
+  return '';
+}
+function taxRatePctOf(a) {
+  const t = a && a.tax_rate;
+  return t && Number(t.value) > 0 ? pct(t) : '';
+}
+
 /** Form values (all strings or booleans) from a loaded bundle. Economics overrides start blank = use defaults. */
 export function formFromBundle(b) {
   const { site, design, assumptions } = b;
@@ -74,6 +89,9 @@ export function formFromBundle(b) {
     domestic: Boolean(assumptions.itc && assumptions.itc.domestic_content),
     feoc: Boolean(assumptions.itc && assumptions.itc.feoc_attested),
 
+    taxStatus: taxStatusOf(assumptions),
+    taxRatePct: taxRatePctOf(assumptions),
+
     goalHours: str(site.resilience_goal && site.resilience_goal.duration_h),
     goalPercent: pct(site.resilience_goal && site.resilience_goal.min_fraction_survived),
 
@@ -125,6 +143,8 @@ export const FIELD_PATHS = {
   boc: 'assumptions.itc.begin_construction',
   pis: 'assumptions.itc.placed_in_service',
   feoc: 'assumptions.itc.feoc_attested',
+  taxStatus: 'assumptions.tax_status',
+  taxRatePct: 'assumptions.tax_rate',
   goalHours: 'site.resilience_goal.duration_h',
   goalPercent: 'site.resilience_goal.min_fraction_survived',
   discountPct: 'assumptions.discount_rate',
@@ -254,6 +274,20 @@ export function buildInputs(form, base, csv) {
   design.dispatch = { ...design.dispatch, islanded_strategy: form.strategy, peak_shaving: form.peakShaving, allow_export: form.allowExport };
 
   const a = structuredClone(base.assumptions);
+  if (form.taxStatus === 'tax_exempt') {
+    a.tax_status = 'tax_exempt';
+    a.tax_rate = quantity(0, 'fraction', 'user');
+  } else if (form.taxStatus === 'taxable') {
+    const r = num(form.taxRatePct);
+    a.tax_status = 'taxable';
+    if (r === null || Number.isNaN(r) || r <= 0 || r > 60) {
+      localErrors.push({ code: 'TAX_RATE_REQUIRED', path: 'assumptions.tax_rate', message: 'Enter the owner income tax rate as a percent between 0 and 60 (greater than 0 for a taxable owner).' });
+    } else {
+      a.tax_rate = quantity(r / 100, 'fraction', 'user');
+    }
+  } else {
+    localErrors.push({ code: 'TAX_STATUS_REQUIRED', path: 'assumptions.tax_status', message: 'Choose the owner tax status: tax-exempt (elective pay) or taxable. It changes how tax credits are valued.' });
+  }
   a.itc = {
     ...a.itc,
     begin_construction: form.boc || null,

@@ -74,7 +74,11 @@ export default function Study() {
   async function onSubmit(e) {
     e.preventDefault();
     const built = buildInputs(form, base, csv);
-    let errors = [...built.localErrors];
+    // A number input holding unparseable text reports value '' (browser) and would silently fall back to a default.
+    const badInputs = Array.from(e.currentTarget.querySelectorAll('input[type=number]'))
+      .filter((el) => el.validity && el.validity.badInput)
+      .map((el) => ({ code: 'NOT_A_NUMBER', path: FIELD_PATHS[el.name] || el.name || undefined, message: 'This is not a number. Enter digits only (for example 12.5); the default is not used for an unreadable entry.' }));
+    let errors = [...badInputs, ...built.localErrors];
     if (!errors.length && schema && schema.validateAll) {
       const v = schema.validateAll(built.site, built.design, built.assumptions);
       if (!v.ok) errors = v.errors;
@@ -125,7 +129,7 @@ export default function Study() {
   };
   const num = (name, label, unit, extra = {}) => (
     <Field label={label} unit={unit} error={err(name)} hint={extra.hint} required={extra.required}>
-      {(p) => <input {...p} type="number" inputMode="decimal" value={form[name]} onChange={set(name)} placeholder={extra.placeholder} {...nb(FIELD_PATHS[name])} />}
+      {(p) => <input {...p} name={name} type="number" inputMode="decimal" value={form[name]} onChange={set(name)} placeholder={extra.placeholder} {...nb(FIELD_PATHS[name])} />}
     </Field>
   );
   const select = (name, label, options, extra = {}) => (
@@ -315,6 +319,12 @@ export default function Study() {
             error: err('feoc'),
             hint: form.feoc ? FEOC_ATTESTED_NOTE : FEOC_NOT_ATTESTED_NOTE,
           })}
+          {select('taxStatus', 'Owner tax status', [['', 'Choose…'], ['tax_exempt', 'Tax-exempt (elective pay)'], ['taxable', 'Taxable']], {
+            hint: form.taxStatus === ''
+              ? 'Required. Tax-exempt owners (clinics, schools, public utilities) may receive the credit as an elective-pay payment; taxable owners take it against income tax. Not tax advice; confirm with a qualified tax adviser.'
+              : 'Not tax advice; confirm with a qualified tax adviser.',
+          })}
+          {form.taxStatus === 'taxable' ? num('taxRatePct', 'Owner income tax rate', 'percent', { required: true, hint: 'Combined federal and state rate the owner pays.' }) : null}
           <p className="mg-hint">{ITC_ADVISER_CAVEAT}</p>
         </fieldset>
 
