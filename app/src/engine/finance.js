@@ -2,7 +2,12 @@
 // replacements, fuel and the separate resilience-value line.
 // Owner: economics-finance-analyst (Ben). Contract: app/docs/adr/0002-contracts.md §3.10, Result.finance §4.
 // Requirements: REQ-ECO-01, REQ-ECO-05, REQ-ECO-06, REQ-NEG-08, REQ-NEG-10.
-// Sources: docs/07 §7.1–7.3, §7.6; docs/04 §4.1, §4.3; [S16 H] [S54 H] [S17 H] [S50 M] [S30 M] [S18 M] [S22 H] [S08 H].
+// Sources: docs/07 §7.1–7.3, §7.6; docs/04 §4.1, §4.3, §4.4; [S16 H] [S54 H] [S17 H] [S50 M] [S30 M] [S18 M] [S22 H].
+// Fix round v1 (wave-4 review): Ruth F-6 (BESS replacement = modules share × price path + straight-line salvage),
+// F-7 (BENCHMARK_STALE from assumptions.analysis_year), F-8 (payback null without outlay), F-9 (LCOE genset delta ≥ 0);
+// Grace F-02 (fire/detection line for outdoor BESS), F-10 (isolation device / transfer switch line), F-13 (fire
+// fraction source 'user', V); Zed F9 (PV installed-price floor warning). Every new default is in FINANCE_MODULE_DEFAULTS
+// and echoed in Result.finance.assumptions.
 //
 // Pure and deterministic (ADR §0.4): no Date, no Math.random, no I/O, no Intl, never rounds.
 // Discount factors and escalators are built by repeated multiplication/division (no Math.pow).
@@ -39,7 +44,7 @@ import { EngineError } from './errors.js';
 export const MACRS_5YR_HY = Object.freeze([0.20, 0.32, 0.192, 0.1152, 0.1152, 0.0576]);
 
 /** Capex line ids in their fixed output order (ADR §3.10). */
-export const CAPEX_LINE_ORDER = Object.freeze(['pv', 'pv_carport_adder', 'bess', 'bess_fire', 'genset', 'controls']);
+export const CAPEX_LINE_ORDER = Object.freeze(['pv', 'pv_carport_adder', 'bess', 'bess_fire', 'genset', 'isolation_device', 'controls']);
 
 /**
  * Provenance for each benchmark when the caller passes plain numbers (index.js unwraps Quantities).
@@ -50,20 +55,41 @@ export const CAPEX_BENCHMARK_PROVENANCE = Object.freeze({
   pv: Object.freeze({ source: 'S16', benchmark_year: 2024, label: 'PV array, roof (installed)' }), // ATB 2024 [S16 H]/[S54 H]; docs/07 says M
   pv_carport_adder: Object.freeze({ source: 'user', benchmark_year: null, label: 'PV carport structure adder' }), // docs/07 "structural premium", M, no S##
   bess: Object.freeze({ source: 'S16', benchmark_year: 2024, label: 'Battery storage (installed, usable kWh)' }), // ATB 2024 [S16 H]
-  bess_fire: Object.freeze({ source: 'S08', benchmark_year: null, label: 'BESS fire protection / siting (indoor)' }), // docs/07 marks the 3–8 % range V
+  // Grace F-13: the 3–8 % range in docs/07 §7.1 is status V and [S08] (NFPA 855) drives the requirement, not the number,
+  // so the fraction is a 'user' (V) assumption. Grace F-02 / docs/04 §4.4(c): the line exists for outdoor siting too.
+  bess_fire: Object.freeze({ source: 'user', benchmark_year: null, label: 'BESS fire protection, detection and siting' }),
   genset: Object.freeze({ source: 'user', benchmark_year: null, label: 'New generator incl. ATS' }), // docs/07 M, no S##
+  // Grace F-10: utility isolation device (point-of-interconnection breaker / transfer switch) for islanding.
+  isolation_device: Object.freeze({ source: 'user', benchmark_year: null, label: 'Utility isolation device / transfer switch' }),
   controls: Object.freeze({ source: 'S50', benchmark_year: 2018, label: 'Microgrid controller, switchgear, protection, engineering' }), // [S50 M]
 });
 
 /** Finance-module parameters that are not (yet) in defaults.js. Each is {value, unit, source}. */
 export const FINANCE_MODULE_DEFAULTS = Object.freeze({
-  // Battery replacement at today's installed $/kWh (no price-decline projection): conservative given [S17 H].
-  bess_replacement_cost_fraction: Object.freeze({ value: 1.0, unit: 'fraction', source: 'user', note: 'V: fraction of the year-0 BESS line cost; docs/04 §4.3 says use the then-projected $/kWh, not sourced' }),
+  // Ruth F-6. Replacement = modules, racks, labour and disposal; PCS, BOS, interconnection and soft costs are reused.
+  bess_replacement_cost_fraction: Object.freeze({ value: 0.7, unit: 'fraction', source: 'user', note: 'V: modules-and-racks share of the year-0 BESS installed line (incl. labour, disposal); PCS/BOS/interconnection/soft costs reused. No S## gives this split; replace with a vendor augmentation/replacement quote.' }),
+  // docs/04 §4.3: replace "at the then-projected $/kWh". Real decline relative to the O&M escalator; conservative vs the
+  // pack trend in [S17 H] (stationary packs −45 % y/y in 2025, a one-year figure, not a path).
+  bess_replacement_price_decline_per_yr: Object.freeze({ value: 0.02, unit: 'fraction/yr', source: 'user', note: 'V: replacement unit price = year-0 price × (1 + e_om)^(t−1) × (1 − d)^(t−1). Direction from [S17 H] (packs falling) and docs/04 §4.3; the 2 %/yr rate is an unsourced, conservative placeholder.' }),
+  bess_salvage: Object.freeze({ value: 'straight_line', unit: 'enum', source: 'user', note: 'V: the last BESS replacement inside the horizon earns a residual credit in year N = its nominal cost × unused share of its expected life (life = service years of the battery it replaced). Original equipment earns no residual (conservative). straight_line | none' }),
+  // Grace F-02: outdoor enclosures usually carry integrated detection/suppression in the vendor price; this covers
+  // spacing, detection tie-in, fire-department access and hazard-mitigation analysis. Low end of docs/07 §7.1 3–8 % (V).
+  bess_fire_fraction_outdoor: Object.freeze({ value: 0.03, unit: 'fraction', source: 'user', note: 'V: low end of the docs/07 §7.1 3–8 % range (itself V). 0 means "scope in vendor quote" and raises BESS_FIRE_SCOPE_IN_QUOTE.' }),
+  // Grace F-10: separate line so the device is visible. Default 0 incremental because the controls allowance
+  // [S50 M] (docs/07 §7.1 "controller, switchgear, protection, engineering", $150k minimum) and the genset line
+  // ("incl. ATS") already carry it; a quote replaces it.
+  isolation_device_usd: Object.freeze({ value: 0, unit: 'USD', source: 'user', note: 'V: incremental lump sum, islanding designs only. 0 = assumed inside the controls/switchgear allowance [S50 M]; enter a quote for the POI isolation breaker / transfer switch.' }),
+  // Zed F9: installed PV below this is almost certainly a module or equipment-only price, or a typo.
+  pv_price_floor_usd_per_wdc: Object.freeze({ value: 1.0, unit: 'USD/Wdc', source: 'user', note: 'V: ~30 % below the docs/07 §7.1 low end ($1.40/Wdc, [S16]/[S54], M); warn only, the value is still used.' }),
+  // Ruth F-7: docs/07 §7.1 "Benchmarks older than ~18 months are likely high for BESS and should carry a warning".
+  benchmark_stale_age_years: Object.freeze({ value: 2, unit: 'yr', source: 'user', note: 'V: warn when benchmark_year ≤ analysis_year − 2 (docs/07 §7.1 trend note, ~18 months).' }),
   tax_basis: Object.freeze({ value: 'after_tax', unit: 'enum', source: 'user', note: 'after_tax | depreciation_shield_only' }),
   bonus_fraction: Object.freeze({ value: 1.0, unit: 'fraction', source: 'S30', note: 'Only when macrs.bonus_enabled; OBBBA bonus rules unverified (OI-5)' }),
 });
 
-const PACK_PRICE_GUARD_USD_PER_KWH = 200; // REQ-NEG-10; requirements A-6 (V)
+const PACK_PRICE_GUARD_USD_PER_KWH = 200;
+const MIN_ANALYSIS_YEAR = 2000;
+const MAX_ANALYSIS_YEAR = 2100; // REQ-NEG-10; requirements A-6 (V)
 const IRR_LO = -0.99;
 const IRR_HI_START = 1;
 const IRR_HI_MAX = 1e6;
@@ -197,18 +223,30 @@ export function irr(flows) {
 }
 
 function paybackFrom(values) {
-  // First year in which the cumulative sum turns ≥ 0, linearly interpolated within that year.
-  let cum = values[0];
-  if (cum >= 0) return 0;
-  for (let t = 1; t < values.length; t++) {
-    const next = cum + values[t];
-    if (next >= 0) return t - 1 + -cum / values[t];
-    cum = next;
+  // First year in which the cumulative sum turns ≥ 0 AFTER having been negative, linearly interpolated within that
+  // year. No negative cumulative at all (no outlay) ⇒ null: payback is undefined, not 0 (Ruth F-8).
+  let cum = 0;
+  let wasNeg = false;
+  for (let t = 0; t < values.length; t++) {
+    const prev = cum;
+    cum += values[t];
+    if (cum < 0) wasNeg = true;
+    else if (wasNeg) return t - 1 + -prev / values[t];
   }
   return null;
 }
 
-/** Simple payback in fractional years; null = never within the horizon. 0 when there is no net outlay. */
+/** True when the cumulative cash flow is never negative (no net outlay at any point). */
+export function hasNoOutlay(flows) {
+  let cum = 0;
+  for (let t = 0; t < flows.length; t++) {
+    cum += flows[t];
+    if (cum < 0) return false;
+  }
+  return true;
+}
+
+/** Simple payback in fractional years; null = never within the horizon, or no outlay (see hasNoOutlay). */
 export function simplePayback(flows) {
   assertFlows(flows);
   if (flows.length === 0) return null;
@@ -264,14 +302,19 @@ export function buildCapexLines({ design, capex, sizes, capex_sources = null }) 
   const gensetRate = num(capex.genset_usd_per_kw, 'assumptions.capex.genset_usd_per_kw', { min: 0 });
   const ctrlFrac = num(capex.controls_fraction, 'assumptions.capex.controls_fraction', { min: 0 });
   const ctrlMin = num(capex.controls_min_usd, 'assumptions.capex.controls_min_usd', { min: 0 });
-  const fireFrac = num(capex.bess_fire_fraction, 'assumptions.capex.bess_fire_fraction', { min: 0 });
+  const fireFracIndoor = num(capex.bess_fire_fraction, 'assumptions.capex.bess_fire_fraction', { min: 0 });
+  const D = FINANCE_MODULE_DEFAULTS;
+  const fireFracOutdoor = num(capex.bess_fire_fraction_outdoor ?? D.bess_fire_fraction_outdoor.value, 'assumptions.capex.bess_fire_fraction_outdoor', { min: 0 });
+  const isoUsd = num(capex.isolation_device_usd ?? D.isolation_device_usd.value, 'assumptions.capex.isolation_device_usd', { min: 0 });
+  const fireFrac = siting === 'indoor' ? fireFracIndoor : fireFracOutdoor;
+  const fireRaw = siting === 'indoor' ? capex.bess_fire_fraction : capex.bess_fire_fraction_outdoor;
 
   const pvW = pv_kwdc * 1000;
   const pvCost = pvW * pvRate;
   const carportW = mount === 'carport' ? pvW : 0;
   const carportCost = carportW * carportRate;
   const bessCost = bess_kwh * bessRate;
-  const fireQty = siting === 'indoor' ? bessCost : 0;
+  const fireQty = bessCost; // Grace F-02: indoor and outdoor (docs/04 §4.4(c))
   const fireCost = fireQty * fireFrac;
   const gensetCost = genset_new_kw * gensetRate;
   const derCost = pvCost + carportCost + bessCost + fireCost + gensetCost;
@@ -279,6 +322,9 @@ export function buildCapexLines({ design, capex, sizes, capex_sources = null }) 
   let ctrlCost = derCost * ctrlFrac;
   if (derCost > 0 && islanding && ctrlCost < ctrlMin) ctrlCost = ctrlMin;
   if (derCost === 0) ctrlCost = 0;
+  // Isolation device: only a design that can island needs one (and only when there is DER capex).
+  const isoQty = derCost > 0 && islanding ? 1 : 0;
+  const isoCost = isoQty * isoUsd;
 
   const L = CAPEX_BENCHMARK_PROVENANCE;
   const line = (id, qty, qty_unit, unit_cost, unit_cost_unit, cost_usd, raw, itc_tech) => {
@@ -289,8 +335,9 @@ export function buildCapexLines({ design, capex, sizes, capex_sources = null }) 
     line('pv', pvW, 'Wdc', pvRate, 'USD/Wdc', pvCost, capex.pv_roof_usd_per_wdc, 'solar'),
     line('pv_carport_adder', carportW, 'Wdc', carportRate, 'USD/Wdc', carportCost, capex.pv_carport_adder_usd_per_wdc, 'solar'),
     line('bess', bess_kwh, 'kWh', bessRate, 'USD/kWh', bessCost, capex.bess_usd_per_kwh, 'storage'),
-    line('bess_fire', fireQty, 'USD', fireFrac, 'fraction', fireCost, capex.bess_fire_fraction, 'storage'),
+    { ...line('bess_fire', fireQty, 'USD', fireFrac, 'fraction', fireCost, fireRaw, 'storage'), siting },
     line('genset', genset_new_kw, 'kW', gensetRate, 'USD/kW', gensetCost, capex.genset_usd_per_kw, null),
+    line('isolation_device', isoQty, 'ea', isoUsd, 'USD/ea', isoCost, capex.isolation_device_usd, null),
     line('controls', derCost, 'USD', ctrlFrac, 'fraction', ctrlCost, capex.controls_fraction, null),
   ];
 }
@@ -353,8 +400,12 @@ export function inverterReplacementYears(inverter_year, horizon_years) {
  *   resilience_value {enabled, usd_per_kwh_unserved}, unserved_avoided_kwh_per_yr.
  * Finance-local optional params (ADR §0 "add inside your own module"; see report):
  *   fuel {diesel_usd_per_gal, natural_gas_usd_per_gal_equiv}, genset_fuel 'diesel'|'natural_gas',
- *   sizes {pv_kwac}, tax_status 'taxable'|'tax_exempt', tax_basis, replacements.bess_cost_fraction,
- *   macrs.bonus_fraction.
+ *   sizes {pv_kwac}, tax_status 'taxable'|'tax_exempt' (assumptions.tax_status; null ⇒ inferred from tax_rate),
+ *   tax_basis, analysis_year (assumptions.analysis_year; integer, used for BENCHMARK_STALE; never the system clock),
+ *   replacements {bess_cost_fraction, bess_price_decline_per_yr, bess_salvage 'straight_line'|'none'},
+ *   macrs.bonus_fraction. Missing finance-local values fall back to FINANCE_MODULE_DEFAULTS and are echoed in
+ *   Result.finance.assumptions with their source.
+ * Salvage (taxable owner): replacements are deducted when incurred, so the residual credit is taxed as income.
  * Augmentation is not modelled in v1 (storage-generation-modeler): BESS replacement years come from
  *   index.js, which runs degradeBattery per year, resets SOH to 1 on trigger and flags yearly[t].bess_replaced.
  * Yearly fields read: year, bill_savings_usd (year-1 rates, degradation-adjusted by re-dispatch), bess_replaced,
@@ -366,8 +417,10 @@ export function runFinance(params) {
     horizon_years, discount_rate, tax_rate, escalation, capex_lines, itc, macrs, om, replacements, yearly,
     resilience_value, unserved_avoided_kwh_per_yr,
     fuel = null, genset_fuel = 'diesel', sizes = null, tax_status = null, tax_basis = 'after_tax',
+    analysis_year = null,
   } = params || {};
   const warnings = [];
+  const MD = FINANCE_MODULE_DEFAULTS;
 
   const N = num(horizon_years, 'assumptions.horizon_years', { min: 1 });
   if (Math.floor(N) !== N) throw new EngineError('TYPE', 'assumptions.horizon_years', 'finance: horizon_years must be an integer');
@@ -384,8 +437,16 @@ export function runFinance(params) {
   if (tax_basis !== 'after_tax' && tax_basis !== 'depreciation_shield_only') {
     throw new EngineError('TYPE', 'tax_basis', "finance: tax_basis must be 'after_tax' or 'depreciation_shield_only'");
   }
+  const taxStatusIn = isQuantityLike(tax_status) ? tax_status.value : tax_status;
+  if (taxStatusIn !== null && taxStatusIn !== undefined && taxStatusIn !== 'taxable' && taxStatusIn !== 'tax_exempt') {
+    throw new EngineError('TYPE', 'assumptions.tax_status', "finance: tax_status must be 'taxable' or 'tax_exempt'");
+  }
+  const aYear = num(analysis_year, 'assumptions.analysis_year', { allowNull: true });
+  if (aYear !== null && (Math.floor(aYear) !== aYear || aYear < MIN_ANALYSIS_YEAR || aYear > MAX_ANALYSIS_YEAR)) {
+    throw new EngineError('OUT_OF_RANGE', 'assumptions.analysis_year', `finance: analysis_year must be an integer in ${MIN_ANALYSIS_YEAR}..${MAX_ANALYSIS_YEAR}`, { value: aYear });
+  }
 
-  const status = tax_status === 'taxable' || tax_status === 'tax_exempt' ? tax_status : tRate > 0 ? 'taxable' : 'tax_exempt';
+  const status = taxStatusIn === 'taxable' || taxStatusIn === 'tax_exempt' ? taxStatusIn : tRate > 0 ? 'taxable' : 'tax_exempt';
   const effTax = status === 'tax_exempt' ? 0 : tRate;
   if (status === 'tax_exempt' && tRate > 0) {
     warnings.push(w('TAX_EXEMPT_RATE_IGNORED', 'info', `Owner is tax-exempt; the entered tax rate (${tRate}) is ignored and no depreciation tax shield is counted.`, 'finance.cashflows'));
@@ -434,7 +495,13 @@ export function runFinance(params) {
   const omGenKwh = num(om && om.genset_usd_per_kwh, 'assumptions.om.genset_usd_per_kwh', { min: 0 });
   const invYear = num(replacements && replacements.inverter_year, 'assumptions.replacements.inverter_year', { min: 0 });
   const invRate = num(replacements && replacements.inverter_usd_per_wac, 'assumptions.replacements.inverter_usd_per_wac', { min: 0 });
-  const bessReplFrac = optNum(replacements && replacements.bess_cost_fraction, FINANCE_MODULE_DEFAULTS.bess_replacement_cost_fraction.value);
+  const bessReplFrac = num(replacements && replacements.bess_cost_fraction != null ? replacements.bess_cost_fraction : MD.bess_replacement_cost_fraction.value, 'assumptions.replacements.bess_cost_fraction', { min: 0 });
+  const bessDecline = num(replacements && replacements.bess_price_decline_per_yr != null ? replacements.bess_price_decline_per_yr : MD.bess_replacement_price_decline_per_yr.value, 'assumptions.replacements.bess_price_decline_per_yr', { min: 0 });
+  if (bessDecline >= 1) throw new EngineError('OUT_OF_RANGE', 'assumptions.replacements.bess_price_decline_per_yr', 'finance: BESS price decline must be < 1');
+  const salvageMethod = replacements && replacements.bess_salvage != null ? (isQuantityLike(replacements.bess_salvage) ? replacements.bess_salvage.value : replacements.bess_salvage) : MD.bess_salvage.value;
+  if (salvageMethod !== 'straight_line' && salvageMethod !== 'none') {
+    throw new EngineError('TYPE', 'assumptions.replacements.bess_salvage', "finance: bess_salvage must be 'straight_line' or 'none'");
+  }
 
   const fuelPrice = genset_fuel === 'natural_gas'
     ? optNum(fuel && fuel.natural_gas_usd_per_gal_equiv, null)
@@ -447,7 +514,7 @@ export function runFinance(params) {
 
   // Annual flows.
   const rows = [];
-  rows.push({ year: 0, capex_usd: -capexTotal, om_usd: 0, fuel_usd: 0, replacement_usd: 0, bill_savings_usd: 0, itc_usd: 0, tax_benefit_usd: 0, net_usd: -capexTotal, cumulative_usd: -capexTotal });
+  rows.push({ year: 0, capex_usd: -capexTotal, om_usd: 0, fuel_usd: 0, replacement_usd: 0, salvage_usd: 0, bill_savings_usd: 0, itc_usd: 0, tax_benefit_usd: 0, net_usd: -capexTotal, cumulative_usd: -capexTotal });
   const gElec = 1 + eElec;
   const gOm = 1 + eOm;
   const gFuel = 1 + eFuel;
@@ -457,6 +524,9 @@ export function runFinance(params) {
   let cumulative = -capexTotal;
   let fuelMissingWarned = false;
   const bessReplYears = [];
+  const bessReplCosts = []; // nominal cost of each BESS replacement, aligned with bessReplYears
+  const gDecl = 1 - bessDecline;
+  let declBess = 1; // (1 − d)^(t − 1)
   // LCOE accumulators (discounted): costs net of incentives and depreciation shield; delivered kWh.
   const g = 1 + r;
   let df = 1;
@@ -487,40 +557,65 @@ export function runFinance(params) {
       }
     }
 
-    let replToday = 0;
-    if (yearIsInv[t]) replToday += invCostToday;
+    // Inverter: today's $/Wac escalated with O&M. BESS (Ruth F-6): modules share × O&M escalator × real decline path.
+    let replCost = yearIsInv[t] ? invCostToday * escOm : 0;
     if (y.bess_replaced === true && bessCapex > 0) {
-      replToday += bessCapex * bessReplFrac;
+      const c = bessCapex * bessReplFrac * escOm * declBess;
+      replCost += c;
       bessReplYears.push(t);
+      bessReplCosts.push(c);
     }
-    const replCost = replToday * escOm; // replacement prices escalate with O&M (conservative vs falling BESS prices [S17 H])
+
+    // Straight-line residual value of the last BESS replacement, credited in year N (Ruth F-6).
+    let salvage = 0;
+    if (t === N && salvageMethod === 'straight_line' && bessReplYears.length > 0) {
+      const k = bessReplYears.length - 1;
+      const tr = bessReplYears[k];
+      const prevStart = k === 0 ? 1 : bessReplYears[k - 1];
+      const life = tr - prevStart; // service years of the battery this one replaced
+      const used = N - tr + 1; // years t_r..N
+      if (life >= 1 && used < life) salvage = bessReplCosts[k] * (life - used) / life;
+    }
 
     const itcUsd = t === 1 ? itcTotal : 0;
     const shield = effTax * dep[t];
     let taxBenefit = shield;
-    if (tax_basis === 'after_tax') taxBenefit -= effTax * (billSavings - omCost - fuelCost - replCost);
+    if (tax_basis === 'after_tax') taxBenefit -= effTax * (billSavings - omCost - fuelCost - replCost + salvage);
 
-    const net = billSavings - omCost - fuelCost - replCost + itcUsd + taxBenefit;
+    const net = billSavings - omCost - fuelCost - replCost + salvage + itcUsd + taxBenefit;
     cumulative += net;
     rows.push({
-      year: t, capex_usd: 0, om_usd: -omCost, fuel_usd: -fuelCost, replacement_usd: -replCost, bill_savings_usd: billSavings,
-      itc_usd: itcUsd, tax_benefit_usd: taxBenefit, net_usd: net, cumulative_usd: cumulative,
+      year: t, capex_usd: 0, om_usd: -omCost, fuel_usd: -fuelCost, replacement_usd: -replCost, salvage_usd: salvage,
+      bill_savings_usd: billSavings, itc_usd: itcUsd, tax_benefit_usd: taxBenefit, net_usd: net, cumulative_usd: cumulative,
     });
 
-    pvCosts += (omCost + fuelCost + replCost - itcUsd - shield) * df;
+    pvCosts += (omCost + fuelCost + replCost - salvage - itcUsd - shield) * df;
     let delivered = optNum(y.delivered_kwh, null);
-    if (delivered === null) delivered = optNum(y.pv_kwh, 0) - optNum(y.curtailed_kwh, 0) + optNum(y.genset_kwh, 0) - optNum(y.genset_kwh_before, 0);
+    if (delivered === null) {
+      // Ruth F-9: a genset that runs less than the baseline (e.g. fewer test runs) is not microgrid-supplied energy.
+      const genDelta = optNum(y.genset_kwh, 0) - optNum(y.genset_kwh_before, 0);
+      delivered = optNum(y.pv_kwh, 0) - optNum(y.curtailed_kwh, 0) + (genDelta > 0 ? genDelta : 0);
+    }
     pvEnergy += delivered * df;
 
     escElec *= gElec;
     escOm *= gOm;
     escFuel *= gFuel;
+    declBess *= gDecl;
   }
 
   const flows = rows.map((row) => row.net_usd);
   const npvUsd = npv(r, flows);
   const irrVal = irr(flows);
   const lcoe = pvEnergy > 0 ? pvCosts / pvEnergy : null;
+  const noOutlay = hasNoOutlay(flows);
+  const simplePb = simplePayback(flows);
+  const salvageTotal = rows[N].salvage_usd;
+  if (salvageTotal > 0) {
+    warnings.push(w('BESS_SALVAGE_CREDIT', 'info', `A battery replacement in year ${bessReplYears[bessReplYears.length - 1]} still has unused life at the end of the analysis; a straight-line residual value is credited in year ${N} (assumption, status V).`, 'finance.cashflows'));
+  }
+
+  warnings.push(...capexInputWarnings({ capex_lines, analysis_year: aYear }));
 
   // Resilience value: separate, never in flows/npv_usd.
   const resEnabled = !!(resilience_value && resilience_value.enabled);
@@ -548,12 +643,74 @@ export function runFinance(params) {
     cashflows: rows,
     npv_usd: npvUsd,
     irr: irrVal,
-    simple_payback_years: simplePayback(flows),
+    simple_payback_years: simplePb,
     discounted_payback_years: discountedPayback(r, flows),
     lcoe_usd_per_kwh: lcoe,
     resilience_value: { enabled: resEnabled, npv_usd: resNpv },
     tax_status: status,
     replacement_years: { inverter: invYears, bess: bessReplYears },
+    salvage_usd: salvageTotal,
+    payback_note: noOutlay ? 'no_outlay' : simplePb === null ? 'not_within_horizon' : null,
+    assumptions: financeAssumptions({ capex_lines, analysis_year: aYear, replacements, salvageMethod, bessReplFrac, bessDecline }),
     warnings,
+  };
+}
+
+// ─── input checks and exposed assumptions ────────────────────────────────────────────────────────
+
+/**
+ * Warnings that read only the capex lines: stale benchmarks (Ruth F-7), PV price floor (Zed F9), outdoor BESS fire
+ * scope (Grace F-02) and isolation device scope (Grace F-10). `analysis_year` comes from assumptions (never the system clock).
+ */
+export function capexInputWarnings({ capex_lines, analysis_year = null }) {
+  const MD = FINANCE_MODULE_DEFAULTS;
+  const out = [];
+  const used = capex_lines.filter((l) => l && typeof l.cost_usd === 'number' && l.cost_usd > 0);
+  const benchmarked = used.filter((l) => typeof l.benchmark_year === 'number' && Number.isFinite(l.benchmark_year));
+  if (benchmarked.length > 0) {
+    if (analysis_year === null) {
+      out.push(w('BENCHMARK_AGE_UNCHECKED', 'info', 'No analysis year was supplied, so the age of the cost benchmarks was not checked.', 'finance.capex_lines'));
+    } else {
+      const limit = analysis_year - MD.benchmark_stale_age_years.value;
+      const stale = benchmarked.filter((l) => l.benchmark_year <= limit);
+      if (stale.length > 0) {
+        const list = stale.map((l) => `${l.label} (${l.benchmark_year} benchmark [${l.source}])`).join('; ');
+        out.push(w('BENCHMARK_STALE', 'warn', `Cost benchmarks at least ${MD.benchmark_stale_age_years.value} years older than the analysis year ${analysis_year}: ${list}. Benchmarks this old are likely high for batteries (docs/07 §7.1); replace them with current quotes.`, 'finance.capex_lines'));
+      }
+    }
+  }
+  const pv = capex_lines.find((l) => l && l.id === 'pv');
+  if (pv && pv.qty > 0 && typeof pv.unit_cost === 'number' && pv.unit_cost < MD.pv_price_floor_usd_per_wdc.value) {
+    out.push(w('PV_PRICE_BELOW_FLOOR', 'warn', `PV cost ${pv.unit_cost} USD/Wdc is below ${MD.pv_price_floor_usd_per_wdc.value} USD/Wdc; it looks like a module or equipment-only price, not an installed commercial price (docs/07 §7.1 range 1.40–2.60 USD/Wdc).`, 'finance.capex_lines'));
+  }
+  const fire = capex_lines.find((l) => l && l.id === 'bess_fire');
+  if (fire && fire.qty > 0 && fire.siting === 'outdoor' && !(fire.cost_usd > 0)) {
+    out.push(w('BESS_FIRE_SCOPE_IN_QUOTE', 'warn', 'No separate fire protection / detection cost is carried for the outdoor battery; it is assumed to be in the vendor quote. Confirm the quote covers detection, suppression, spacing and fire-department access.', 'finance.capex_lines'));
+  }
+  const iso = capex_lines.find((l) => l && l.id === 'isolation_device');
+  if (iso && iso.qty > 0 && !(iso.cost_usd > 0)) {
+    out.push(w('ISOLATION_DEVICE_IN_CONTROLS', 'info', 'The utility isolation device / transfer switch is assumed to be inside the controls and switchgear allowance [S50]; enter a quote to price it separately.', 'finance.capex_lines'));
+  }
+  return out;
+}
+
+function q(def, value, source) {
+  return { value, unit: def.unit, source, note: def.note };
+}
+
+function financeAssumptions({ capex_lines, analysis_year, replacements, salvageMethod, bessReplFrac, bessDecline }) {
+  const MD = FINANCE_MODULE_DEFAULTS;
+  const srcIf = (raw, def) => (raw === null || raw === undefined ? def.source : srcOf(raw, 'user'));
+  const fire = capex_lines.find((l) => l && l.id === 'bess_fire');
+  const iso = capex_lines.find((l) => l && l.id === 'isolation_device');
+  return {
+    analysis_year: { value: analysis_year, unit: 'yr', source: 'user' },
+    bess_replacement_cost_fraction: q(MD.bess_replacement_cost_fraction, bessReplFrac, srcIf(replacements && replacements.bess_cost_fraction, MD.bess_replacement_cost_fraction)),
+    bess_replacement_price_decline_per_yr: q(MD.bess_replacement_price_decline_per_yr, bessDecline, srcIf(replacements && replacements.bess_price_decline_per_yr, MD.bess_replacement_price_decline_per_yr)),
+    bess_salvage: q(MD.bess_salvage, salvageMethod, srcIf(replacements && replacements.bess_salvage, MD.bess_salvage)),
+    bess_fire_fraction: fire ? { value: fire.unit_cost, unit: 'fraction', source: fire.source, siting: fire.siting ?? null, note: 'V: docs/07 §7.1 3–8 % of BESS capex; NFPA 855 [S08] drives the requirement, not the number.' } : null,
+    isolation_device_usd: iso ? { value: iso.unit_cost, unit: 'USD', source: iso.source, note: MD.isolation_device_usd.note } : null,
+    pv_price_floor_usd_per_wdc: q(MD.pv_price_floor_usd_per_wdc, MD.pv_price_floor_usd_per_wdc.value, MD.pv_price_floor_usd_per_wdc.source),
+    benchmark_stale_age_years: q(MD.benchmark_stale_age_years, MD.benchmark_stale_age_years.value, MD.benchmark_stale_age_years.source),
   };
 }

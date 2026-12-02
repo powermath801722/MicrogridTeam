@@ -4,7 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   MACRS_5YR_HY, CAPEX_LINE_ORDER, npv, irr, simplePayback, discountedPayback, buildCapexLines,
-  checkCapexGuards, macrsSchedule, inverterReplacementYears, runFinance,
+  checkCapexGuards, macrsSchedule, inverterReplacementYears, runFinance, capexInputWarnings, hasNoOutlay,
+  FINANCE_MODULE_DEFAULTS,
 } from './finance.js';
 
 const CAPEX_DEFAULTS = Object.freeze({
@@ -284,7 +285,8 @@ describe('replacements (REQ-ECO-01 AC3, REQ-ENG-06 AC3, REQ-NEG-08)', () => {
     expect(inverterReplacementYears(13, 12)).toEqual([]);
   });
   it('25-year run: inverter in year 13, battery in the flagged year only', () => {
-    // BESS 1,000 kWh × 550 = 550,000; replaced in year 11 at 1.0 × 550,000 × 1.025^10 = 704,046.07…
+    // BESS 1,000 kWh × 550 = 550,000; replaced in year 11 at modules share 0.7 × 550,000 × 1.025^10 × 0.98^10
+    //   = 385,000 × 1.2800845 × 0.8170728 = 402,680.07… (Ruth F-6 defaults, status V)
     // Inverter: 80 kWac × 1000 × 0.10 = 8,000 × 1.025^12 = 10,759.11…
     const lines = buildCapexLines({
       design: { pv: { mount: 'roof' }, bess: { siting: 'outdoor', kw: 250 }, genset: { source: 'none' } },
@@ -296,7 +298,7 @@ describe('replacements (REQ-ECO-01 AC3, REQ-ENG-06 AC3, REQ-NEG-08)', () => {
     }));
     const nonzero = f.cashflows.filter((r) => r.replacement_usd !== 0).map((r) => r.year);
     expect(nonzero).toEqual([11, 13]);
-    expect(f.cashflows[11].replacement_usd).toBeCloseTo(-550000 * 1.025 ** 10, 4);
+    expect(f.cashflows[11].replacement_usd).toBeCloseTo(-550000 * 0.7 * 1.025 ** 10 * 0.98 ** 10, 4);
     expect(f.cashflows[13].replacement_usd).toBeCloseTo(-8000 * 1.025 ** 12, 6);
     expect(f.replacement_years).toEqual({ inverter: [13], bess: [11] });
     expect(f.cashflows).toHaveLength(26);
@@ -344,5 +346,195 @@ describe('determinism and purity (ADR §0.4)', () => {
   });
   it('wrong yearly length throws', () => {
     expect(() => runFinance(baseParams({ yearly: yearlyFlat(2) }))).toThrow();
+  });
+});
+
+// ─── Fix round v1 (wave-4 review) regression tests ───────────────────────────────────────────────
+
+function bessLines(siting = 'outdoor', capex = CAPEX_DEFAULTS) {
+  // 1,000 kWh × 550 = 550,000 BESS; 100 kWdc PV = 180,000.
+  return buildCapexLines({
+    design: { pv: { mount: 'roof' }, bess: { siting, kw: 250 }, genset: { source: 'none' } },
+    capex, sizes: { pv_kwdc: 100, pv_kwac: 80, bess_kwh_usable: 1000, bess_kw: 250, genset_new_kw: 0 },
+  });
+}
+const codes = (f) => f.warnings.map((x) => x.code);
+
+describe('REG Ruth F-6 BESS replacement price path and salvage', () => {
+  const NO_TAX = { escalation: NO_ESC, itc: null, sizes: { pv_kwac: 80 } };
+  it('REG F-6 replacement = modules fraction × O&M escalator × (1 − d)^(t−1); assumption exposed', () => {
+    // year 5, no escalation: 0.7 × 550,000 × 0.98^4 = 385,000 × 0.92236816 = 355,111.74
+    const yearly = yearlyFlat(10).map((y) => (y.year === 5 ? { ...y, bess_replaced: true } : y));
+    const f = runFinance(baseParams({ ...NO_TAX, horizon_years: 10, yearly, capex_lines: bessLines() }));
+    expect(f.cashflows[5].replacement_usd).toBeCloseTo(-385000 * 0.98 ** 4, 6);
+    expect(f.assumptions.bess_replacement_cost_fraction).toMatchObject({ value: 0.7, unit: 'fraction', source: 'user' });
+    expect(f.assumptions.bess_replacement_price_decline_per_yr).toMatchObject({ value: 0.02, source: 'user' });
+    expect(f.assumptions.bess_salvage).toMatchObject({ value: 'straight_line', source: 'user' });
+    expect(f.assumptions.bess_replacement_cost_fraction.note).toMatch(/^V:/);
+  });
+  it('REG F-6 late replacement earns straight-line salvage in year N; none for original equipment', () => {
+    // N = 10, replaced in year 9. Original served years 1..8 ⇒ life 8. Replacement used years 9..10 ⇒ 2.
+    // cost = 385,000 × 0.98^8 = 385,000 × 0.85076302 = 327,543.76; salvage = cost × (8 − 2)/8 = 245,657.82
+    const yearly = yearlyFlat(10).map((y) => (y.year === 9 ? { ...y, bess_replaced: true } : y));
+    const f = runFinance(baseParams({ ...NO_TAX, horizon_years: 10, yearly, capex_lines: bessLines() }));
+    const cost = 385000 * 0.98 ** 8;
+    expect(f.cashflows[10].salvage_usd).toBeCloseTo(cost * 6 / 8, 6);
+    expect(f.salvage_usd).toBeCloseTo(cost * 6 / 8, 6);
+    expect(f.cashflows.slice(0, 10).every((r) => r.salvage_usd === 0)).toBe(true);
+    // net_usd in year N includes the credit (tax-exempt: no tax effect)
+    const r10 = f.cashflows[10];
+    expect(r10.net_usd).toBeCloseTo(r10.bill_savings_usd + r10.om_usd + r10.fuel_usd + r10.replacement_usd + r10.salvage_usd, 6);
+    expect(codes(f)).toContain('BESS_SALVAGE_CREDIT');
+    const none = runFinance(baseParams({ ...NO_TAX, horizon_years: 10, yearly: yearlyFlat(10), capex_lines: bessLines() }));
+    expect(none.salvage_usd).toBe(0);
+    const off = runFinance(baseParams({ ...NO_TAX, horizon_years: 10, yearly, capex_lines: bessLines(), replacements: { ...REPL, bess_salvage: 'none' } }));
+    expect(off.salvage_usd).toBe(0);
+    expect(off.npv_usd).toBeLessThan(f.npv_usd);
+  });
+  it('REG F-6 user overrides of fraction and decline are labelled user and used', () => {
+    const yearly = yearlyFlat(3).map((y) => (y.year === 2 ? { ...y, bess_replaced: true } : y));
+    const f = runFinance(baseParams({ ...NO_TAX, yearly, capex_lines: bessLines(), replacements: { ...REPL, bess_cost_fraction: 1, bess_price_decline_per_yr: 0, bess_salvage: 'none' } }));
+    expect(f.cashflows[2].replacement_usd).toBe(-550000);
+    expect(() => runFinance(baseParams({ ...NO_TAX, replacements: { ...REPL, bess_salvage: 'magic' } }))).toThrow();
+  });
+});
+
+describe('REG Ruth F-7 BENCHMARK_STALE', () => {
+  it('REG F-7 warns when benchmark_year ≤ analysis_year − 2 (analysis year from assumptions)', () => {
+    const lines = bessLines();
+    const stale = runFinance(baseParams({ capex_lines: lines, analysis_year: 2026 }));
+    const wStale = stale.warnings.find((x) => x.code === 'BENCHMARK_STALE');
+    expect(wStale.severity).toBe('warn');
+    expect(wStale.message).toMatch(/2024/);
+    expect(stale.assumptions.analysis_year).toEqual({ value: 2026, unit: 'yr', source: 'user' });
+    // PV-only at 2025: PV 2024 [S16] is not stale (2024 > 2023) but controls 2018 [S50] is.
+    const fresh = runFinance(baseParams({ capex_lines: pvOnlyLines(), analysis_year: 2025 }));
+    // With controls quoted, only the PV 2024 benchmark remains: stale from analysis year 2026.
+    const quoted = buildCapexLines({
+      design: { pv: { mount: 'roof' }, bess: { siting: 'outdoor', kw: 0 }, genset: { source: 'none' } },
+      capex: CAPEX_DEFAULTS, capex_sources: { controls: 'quote' },
+      sizes: { pv_kwdc: 100, pv_kwac: 80, bess_kwh_usable: 0, bess_kw: 0, genset_new_kw: 0 },
+    });
+    expect(codes(runFinance(baseParams({ capex_lines: quoted, analysis_year: 2025 })))).not.toContain('BENCHMARK_STALE');
+    expect(codes(runFinance(baseParams({ capex_lines: quoted, analysis_year: 2026 })))).toContain('BENCHMARK_STALE');
+    expect(codes(fresh)).toContain('BENCHMARK_STALE'); // controls 2018 [S50]
+  });
+  it('REG F-7 no analysis year ⇒ info BENCHMARK_AGE_UNCHECKED, never a clock read; bad year throws', () => {
+    const f = runFinance(baseParams());
+    expect(codes(f)).toContain('BENCHMARK_AGE_UNCHECKED');
+    expect(codes(f)).not.toContain('BENCHMARK_STALE');
+    expect(() => runFinance(baseParams({ analysis_year: 2026.5 }))).toThrow();
+    expect(() => runFinance(baseParams({ analysis_year: 1900 }))).toThrow();
+    expect(runFinance(baseParams({ analysis_year: { value: 2026, unit: 'yr', source: 'user' } })).assumptions.analysis_year.value).toBe(2026);
+  });
+});
+
+describe('REG Ruth F-8 payback null when there is no outlay', () => {
+  it('REG F-8 no outlay ⇒ simple and discounted payback null, payback_note no_outlay', () => {
+    expect(simplePayback([0, 100, 100])).toBeNull();
+    expect(simplePayback([50, 0, 10])).toBeNull();
+    expect(discountedPayback(0.07, [0, 100, 100])).toBeNull();
+    expect(hasNoOutlay([0, 100, 100])).toBe(true);
+    expect(hasNoOutlay([0, -100, 300])).toBe(false);
+    const f = runFinance(baseParams({ capex_lines: [], itc: null, sizes: { pv_kwac: 0 } }));
+    expect(f.simple_payback_years).toBeNull();
+    expect(f.discounted_payback_years).toBeNull();
+    expect(f.payback_note).toBe('no_outlay');
+  });
+  it('REG F-8 a later outlay still pays back; existing interpolation unchanged', () => {
+    // cumulative: 0, −100, +100 ⇒ crosses in year 2: 1 + 100/200 = 1.5
+    expect(simplePayback([0, -100, 200])).toBeCloseTo(1.5, 12);
+    expect(simplePayback([-1000, 300, 300, 300, 300])).toBeCloseTo(3 + 100 / 300, 12);
+    expect(runFinance(baseParams()).payback_note).toBe('not_within_horizon');
+  });
+});
+
+describe('REG Ruth F-9 LCOE genset delta clamped ≥ 0', () => {
+  it('REG F-9 genset running less than baseline does not reduce delivered kWh', () => {
+    // pv 150,000; genset 100 after vs 600 before ⇒ delta −500 ⇒ clamped to 0 ⇒ same LCOE as no genset data.
+    const base = runFinance(baseParams());
+    const f = runFinance(baseParams({ yearly: yearlyFlat(3, { genset_kwh: 100, genset_kwh_before: 600 }) }));
+    expect(f.lcoe_usd_per_kwh).toBe(base.lcoe_usd_per_kwh);
+    const up = runFinance(baseParams({ yearly: yearlyFlat(3, { genset_kwh: 600, genset_kwh_before: 100 }) }));
+    // genset delta +500 kWh/yr (O&M +0.02 × 500 = 10/yr) ⇒ energy 150,500/yr; costs as base + 10/yr discounted
+    const dfs = 1 / 1.1 + 1 / 1.21 + 1 / 1.331;
+    const baseCosts = base.lcoe_usd_per_kwh * 150000 * dfs;
+    expect(up.lcoe_usd_per_kwh).toBeCloseTo((baseCosts + 10 * dfs) / (150500 * dfs), 12);
+  });
+});
+
+describe('REG Grace F-02 BESS fire/detection line for outdoor siting', () => {
+  it('REG F-02 outdoor BESS carries a fire/detection line at the outdoor fraction (user, V)', () => {
+    // 0.03 × 550,000 = 16,500
+    const fire = bessLines('outdoor').find((l) => l.id === 'bess_fire');
+    expect(fire.cost_usd).toBeCloseTo(16500, 9);
+    expect(fire.siting).toBe('outdoor');
+    expect(fire.source).toBe('user');
+    expect(fire.itc_tech).toBe('storage');
+  });
+  it('REG F-02 outdoor fraction 0 ⇒ explicit "scope in vendor quote" warning', () => {
+    const lines = bessLines('outdoor', { ...CAPEX_DEFAULTS, bess_fire_fraction_outdoor: 0 });
+    expect(lines.find((l) => l.id === 'bess_fire').cost_usd).toBe(0);
+    expect(capexInputWarnings({ capex_lines: lines }).map((x) => x.code)).toContain('BESS_FIRE_SCOPE_IN_QUOTE');
+    expect(capexInputWarnings({ capex_lines: bessLines('outdoor') }).map((x) => x.code)).not.toContain('BESS_FIRE_SCOPE_IN_QUOTE');
+  });
+});
+
+describe('REG Grace F-10 isolation device / transfer switch line', () => {
+  it('REG F-10 islanding design has a separate isolation_device line; PV-only has qty 0', () => {
+    const lines = bessLines();
+    const iso = lines.find((l) => l.id === 'isolation_device');
+    expect(iso).toMatchObject({ qty: 1, cost_usd: 0, source: 'user', itc_tech: null });
+    expect(capexInputWarnings({ capex_lines: lines }).map((x) => x.code)).toContain('ISOLATION_DEVICE_IN_CONTROLS');
+    expect(pvOnlyLines().find((l) => l.id === 'isolation_device').qty).toBe(0);
+  });
+  it('REG F-10 a quoted isolation device is priced, labelled quote, and not in the controls fraction base', () => {
+    const lines = bessLines('outdoor', { ...CAPEX_DEFAULTS, isolation_device_usd: { value: 85000, unit: 'USD', source: 'quote' } });
+    const iso = lines.find((l) => l.id === 'isolation_device');
+    expect(iso.cost_usd).toBe(85000);
+    expect(iso.source).toBe('quote');
+    // DER = 180,000 + 550,000 + 16,500 = 746,500; controls 0.15 × 746,500 = 111,975 < 150,000 floor ⇒ 150,000
+    expect(lines.find((l) => l.id === 'controls').qty).toBeCloseTo(746500, 9);
+    expect(capexInputWarnings({ capex_lines: lines }).map((x) => x.code)).not.toContain('ISOLATION_DEVICE_IN_CONTROLS');
+  });
+});
+
+describe('REG Grace F-13 BESS fire fraction source is user (V)', () => {
+  it('REG F-13 indoor fire line source is user when a plain number is passed; exposed in assumptions', () => {
+    const lines = bessLines('indoor');
+    const fire = lines.find((l) => l.id === 'bess_fire');
+    expect(fire.source).toBe('user');
+    expect(fire.cost_usd).toBeCloseTo(27500, 9);
+    const f = runFinance(baseParams({ capex_lines: lines }));
+    expect(f.assumptions.bess_fire_fraction).toMatchObject({ value: 0.05, source: 'user', siting: 'indoor' });
+  });
+});
+
+describe('REG Zed F9 PV installed-price floor', () => {
+  it('REG F9 PV below the user/V floor warns; normal price does not', () => {
+    expect(FINANCE_MODULE_DEFAULTS.pv_price_floor_usd_per_wdc).toMatchObject({ value: 1.0, source: 'user' });
+    const cheap = buildCapexLines({
+      design: { pv: { mount: 'roof' }, bess: { siting: 'outdoor', kw: 0 }, genset: { source: 'none' } },
+      capex: { ...CAPEX_DEFAULTS, pv_roof_usd_per_wdc: 0.3 }, sizes: { pv_kwdc: 100, pv_kwac: 80, bess_kwh_usable: 0, bess_kw: 0, genset_new_kw: 0 },
+    });
+    expect(codes(runFinance(baseParams({ capex_lines: cheap, itc: null })))).toContain('PV_PRICE_BELOW_FLOOR');
+    expect(codes(runFinance(baseParams()))).not.toContain('PV_PRICE_BELOW_FLOOR');
+  });
+});
+
+describe('REG tax_status assumption (Ruth F-4 support)', () => {
+  it('REG tax_status accepts plain or Quantity values and rejects unknown ones', () => {
+    expect(runFinance(baseParams({ tax_rate: 0.21, tax_status: { value: 'tax_exempt', unit: 'enum', source: 'user' } })).tax_status).toBe('tax_exempt');
+    expect(runFinance(baseParams({ tax_rate: 0.21, tax_status: 'taxable' })).tax_status).toBe('taxable');
+    expect(runFinance(baseParams({ tax_rate: 0.21, tax_status: null })).tax_status).toBe('taxable');
+    expect(() => runFinance(baseParams({ tax_status: 'nonprofit' }))).toThrow();
+  });
+  it('REG taxable owner: salvage credit is taxed like income', () => {
+    const yearly = yearlyFlat(10).map((y) => (y.year === 9 ? { ...y, bess_replaced: true } : y));
+    const p = { horizon_years: 10, yearly, capex_lines: bessLines(), itc: null, escalation: NO_ESC, tax_rate: 0.21, tax_status: 'taxable' };
+    const on = runFinance(baseParams(p));
+    const off = runFinance(baseParams({ ...p, replacements: { ...REPL, bess_salvage: 'none' } }));
+    expect(on.cashflows[10].tax_benefit_usd - off.cashflows[10].tax_benefit_usd).toBeCloseTo(-0.21 * on.salvage_usd, 6);
+    expect(on.cashflows[10].net_usd - off.cashflows[10].net_usd).toBeCloseTo(0.79 * on.salvage_usd, 6);
   });
 });
