@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.netlify/
+node_modules/
+.env
+.env.*
