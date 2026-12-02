@@ -1,0 +1,59 @@
+/* Proposal screen + print styles (owner: proposal-export-engineer). REQ-PRO-05.
+   Colours come from the validated --mp-accent custom property; everything else uses neutral tokens. */
+.mp-root { --mp-fg: #1a1d21; --mp-bg: #ffffff; --mp-muted: #4b5563; --mp-line: #c9ced6; --mp-warn-bg: #fff4d6; --mp-warn-fg: #5c3d00; color: var(--mp-fg); }
+.mp-doc { background: var(--mp-bg); color: var(--mp-fg); max-width: 56rem; margin: 0 auto; padding: 1rem 16px; line-height: 1.5; }
+.mp-toolbar { margin: 0 auto 1rem; max-width: 56rem; padding: 0 16px; }
+.mp-print-btn { background: var(--mp-accent); color: var(--mp-accent-text); border: 2px solid var(--mp-fg); border-radius: 4px; padding: 0.6rem 1.1rem; font: inherit; font-weight: 600; cursor: pointer; }
+.mp-print-btn:focus-visible, .mp-field input:focus-visible { outline: 3px solid var(--mp-fg); outline-offset: 2px; }
+.mp-hint { margin-left: 0.75rem; color: var(--mp-muted); }
+.mp-settings { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; border: 1px solid var(--mp-line); padding: 0.75rem; }
+.mp-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 12rem; }
+.mp-field input { font: inherit; padding: 0.4rem; max-width: 8rem; }
+.mp-error { color: #9b1c1c; min-height: 1.2em; }
+.mp-doc h1 { font-size: 2rem; margin: 1rem 0 0.25rem; color: var(--mp-accent); }
+.mp-doc h2 { font-size: 1.4rem; border-bottom: 3px solid var(--mp-accent); padding-bottom: 0.2rem; margin-top: 2rem; }
+.mp-doc h3 { font-size: 1.1rem; }
+.mp-brand { display: flex; align-items: center; gap: 0.75rem; border-top: 8px solid var(--mp-accent); padding-top: 0.75rem; }
+.mp-logo { max-height: 56px; max-width: 200px; object-fit: contain; }
+.mp-logo-text { font-size: 1.25rem; font-weight: 700; }
+.mp-sub { font-size: 1.2rem; color: var(--mp-muted); margin: 0; }
+.mp-meta { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+.mp-meta dt { font-weight: 600; } .mp-meta dd { margin: 0; }
+.mp-banner { padding: 0.6rem 0.8rem; border: 2px solid var(--mp-warn-fg); background: var(--mp-warn-bg); color: var(--mp-warn-fg); font-weight: 600; }
+.mp-disclaimer { border: 1px solid var(--mp-fg); padding: 0.6rem 0.8rem; font-size: 0.95rem; }
+.mp-claims { padding-left: 1.1rem; }
+.mp-claim { margin-bottom: 0.5rem; }
+.mp-tier { color: var(--mp-muted); font-size: 0.85em; }
+.mp-caveat { display: block; color: var(--mp-muted); font-size: 0.88em; }
+.mp-table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; font-size: 0.92rem; }
+.mp-table caption { text-align: left; font-weight: 600; padding-bottom: 0.3rem; }
+.mp-table th, .mp-table td { border: 1px solid var(--mp-line); padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.mp-table thead th { background: var(--mp-accent); color: var(--mp-accent-text); }
+.mp-pricing td:nth-child(3), .mp-pricing td:nth-child(4) { text-align: right; white-space: nowrap; }
+.mp-itc-line { border: 1px dashed var(--mp-fg); padding: 0.5rem 0.7rem; }
+.mp-note { color: var(--mp-muted); font-size: 0.88em; }
+.mp-print-footer { display: none; }
+@media (max-width: 640px) { .mp-table { display: block; overflow-x: auto; } .mp-meta { grid-template-columns: 1fr; } }
+
+@media print {
+  @page { size: auto; margin: 16mm 14mm 24mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  /* Hide app chrome and every control (nav, buttons, forms, chart table toggles). */
+  header:not(.mp-cover), nav, footer:not(.mp-print-footer), button, form, select, input, .mp-no-print, .mp-toolbar { display: none !important; }
+  .mp-root { color: #000; }
+  .mp-doc { max-width: none; margin: 0; padding: 0; font-size: 10.5pt; }
+  .mp-section { break-before: page; page-break-before: always; }
+  .mp-section.mp-first { break-before: auto; page-break-before: auto; }
+  .mp-section h2, .mp-doc h3 { break-after: avoid; page-break-after: avoid; }
+  .mp-table, .mp-chart, .mp-chart *, figure, .mp-block > p { break-inside: avoid; page-break-inside: avoid; }
+  .mp-pricing, .mp-provenance { break-inside: auto; page-break-inside: auto; }
+  .mp-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .mp-table thead { display: table-header-group; }
+  .mp-table thead th { background: #fff !important; color: #000 !important; border-bottom: 2px solid #000; }
+  .mp-doc h1, .mp-doc h2 { color: #000; }
+  .mp-banner { background: #fff; color: #000; border: 2px solid #000; }
+  /* Disclaimer in the footer region of every printed page (REQ-PRO-04 AC1). */
+  .mp-print-footer { display: block; position: fixed; left: 0; right: 0; bottom: 0; font-size: 7.5pt; line-height: 1.25; border-top: 1px solid #000; padding-top: 2mm; background: #fff; }
+  .mp-doc { padding-bottom: 14mm; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

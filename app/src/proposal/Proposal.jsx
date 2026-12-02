@@ -1,0 +1,245 @@
+// Branded feasibility proposal (owner: proposal-export-engineer). ADR 0002 section 6; REQ-PRO-01..05.
+// Reads the Result only. Engine numbers are displayed through format.js, never computed here; the only arithmetic is
+// pricing.js (markup, contingency, display rounding). Every string is a React text node (no dangerouslySetInnerHTML).
+import React, { useMemo, useState } from 'react';
+import './print.css';
+import { buildProposalCopy, DISCLAIMER } from './copy.js';
+import {
+  fmtNumber, formatKw, formatKwh, formatPct, formatTonnes, formatUsd, resolveResultKey,
+} from './format.js';
+import {
+  CONTINGENCY_DEFAULT, CONTINGENCY_MAX, MARKUP_DEFAULT, MARKUP_MAX, incentiveLine, priceLines, validateContingency, validateMarkup,
+} from './pricing.js';
+import { sanitizeBranding } from './branding.js';
+import { BANNERS, LABELS, APP_NAME } from '../content/ui.js';
+import { ENGINEERING_STUDIES_REQUIRED, NOT_ADVICE_LONG, QUALIFIED_REVIEWERS } from '../content/disclaimers.js';
+import { DATA_SOURCES } from '../data/resources.js';
+import { SurvivalChart } from '../charts/Charts.jsx';
+import '../charts/charts.css';
+
+// Optional codes content (codes-standards-reviewer, wave 4). import.meta.glob yields {} when the file is absent.
+const codesModules = import.meta.glob('../content/codes.js', { eager: true });
+const codesModule = Object.values(codesModules)[0] ?? null;
+
+const SOURCE_STATUS = Object.fromEntries(DATA_SOURCES.map((s) => [s.id, s.status]));
+
+function codeItems(mod) {
+  if (!mod) return [];
+  const raw = mod.CODES ?? mod.CODE_ITEMS ?? mod.default ?? Object.values(mod).find(Array.isArray);
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? Object.values(raw) : [];
+  return list.map((it) => {
+    if (typeof it === 'string') return { title: it, body: '' };
+    if (!it || typeof it !== 'object') return null;
+    const title = [it.id, it.title ?? it.name ?? it.standard].filter((x) => typeof x === 'string').join(': ');
+    const body = [it.summary, it.text, it.description, it.note, it.notes, it.statement].find((x) => typeof x === 'string') ?? '';
+    return title || body ? { title, body } : null;
+  }).filter(Boolean);
+}
+
+const Claim = ({ claim }) => (
+  <li className="mp-claim" data-result-key={claim.resultKey}>
+    <span className="mp-claim-text">{claim.text}</span>
+    <span className="mp-tier" title="Load-data tier">{` [${claim.dataTier}]`}</span>
+    {claim.caveat ? <span className="mp-caveat">{claim.caveat}</span> : null}
+  </li>
+);
+
+function CopySection({ section, children, first }) {
+  return (
+    <section className={`mp-section${first ? ' mp-first' : ''}`} id={`mp-${section.id}`} aria-labelledby={`mp-${section.id}-h`}>
+      <h2 id={`mp-${section.id}-h`}>{section.heading}</h2>
+      {section.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+      {section.claims.length ? <ul className="mp-claims">{section.claims.map((c, i) => <Claim key={`${c.resultKey}-${i}`} claim={c} />)}</ul> : null}
+      {children}
+    </section>
+  );
+}
+
+function Table({ caption, head, rows, className = '' }) {
+  return (
+    <table className={`mp-table ${className}`}>
+      <caption>{caption}</caption>
+      <thead><tr>{head.map((h, i) => <th key={i} scope="col">{h}</th>)}</tr></thead>
+      <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => (j === 0 ? <th key={j} scope="row">{c}</th> : <td key={j}>{c}</td>))}</tr>)}</tbody>
+    </table>
+  );
+}
+
+function PricingTable({ priced, itc }) {
+  const rows = priced.lines.map((l) => [
+    l.label, l.basis.label, formatUsd(l.cost_usd), formatUsd(l.price_display_usd),
+  ]);
+  return (
+    <div className="mp-block">
+      <h3>Itemised installed price</h3>
+      <p>
+        {`Price per line is the engine cost plus a markup of ${formatPct(priced.markup)}; lines are rounded half-up to $100 (to $10 under $10,000) and the total is the sum of the rounded lines. `}
+        Each line shows its basis: a benchmark with its source, a vendor quote, or a user assumption.
+      </p>
+      <Table caption="Installed price by line" head={['Item', 'Basis', 'Engine cost', 'Price']} rows={rows} className="mp-pricing" />
+      <p className="mp-total"><strong>{`Total price (sum of rounded lines): ${formatUsd(priced.total_display_usd)}`}</strong></p>
+      <p className="mp-itc-line">{`${itc.label}: ${formatUsd(itc.amount_usd)}`}</p>
+    </div>
+  );
+}
+
+function PriceSettings({ markupText, setMarkupText, contText, setContText, mErr, cErr }) {
+  return (
+    <fieldset className="mp-settings mp-no-print">
+      <legend>Pricing inputs (screen only)</legend>
+      <div className="mp-field">
+        <label htmlFor="mp-markup">Markup (%, 0 to 40)</label>
+        <input id="mp-markup" inputMode="decimal" value={markupText} onChange={(e) => setMarkupText(e.target.value)} aria-invalid={mErr ? 'true' : 'false'} aria-describedby="mp-markup-e" />
+        <span id="mp-markup-e" role="alert" className="mp-error">{mErr ?? ''}</span>
+      </div>
+      <div className="mp-field">
+        <label htmlFor="mp-cont">Contingency (% of cost lines, 0 to 30)</label>
+        <input id="mp-cont" inputMode="decimal" value={contText} onChange={(e) => setContText(e.target.value)} aria-invalid={cErr ? 'true' : 'false'} aria-describedby="mp-cont-e" />
+        <span id="mp-cont-e" role="alert" className="mp-error">{cErr ?? ''}</span>
+      </div>
+    </fieldset>
+  );
+}
+
+const pctToFraction = (t) => (String(t).trim() === '' ? NaN : Number(t) / 100);
+
+export default function Proposal({ result, assumptions, branding }) {
+  const b = useMemo(() => sanitizeBranding(branding), [branding]);
+  const [markupText, setMarkupText] = useState(String(MARKUP_DEFAULT * 100));
+  const [contText, setContText] = useState(String(CONTINGENCY_DEFAULT * 100));
+
+  const mv = validateMarkup(pctToFraction(markupText));
+  const cv = validateContingency(pctToFraction(contText));
+  // Invalid input is rejected: the last valid default is used for the priced table until the field is corrected.
+  const markup = mv.ok ? mv.value : MARKUP_DEFAULT;
+  const contingency = cv.ok ? cv.value : CONTINGENCY_DEFAULT;
+
+  const copy = useMemo(() => (result ? buildProposalCopy(result, assumptions) : null), [result, assumptions]);
+  const priced = useMemo(() => (result ? priceLines(result.finance?.capex_lines ?? [], markup, { contingency }) : null), [result, markup, contingency]);
+
+  if (!result || !copy) return <p role="status">{'No result to build a proposal from.'}</p>;
+
+  const itc = incentiveLine(result);
+  const byId = Object.fromEntries(copy.sections.map((s) => [s.id, s]));
+  const get = (k) => resolveResultKey(result, k);
+  const codes = codeItems(codesModule);
+  const bannerOn = get('finance.itc.deadline_banner') === true;
+  const screening = get('labels.screening') === true;
+  const styleVars = { '--mp-accent': b.accent_color, '--mp-accent-text': b.accent_text };
+
+  const perfRows = [
+    ['Annual site load', formatKwh(get('annual.load_kwh'))],
+    ['Annual solar production', formatKwh(get('annual.pv_kwh'))],
+    ['Annual grid import', formatKwh(get('annual.import_kwh'))],
+    ['Annual grid export', formatKwh(get('annual.export_kwh'))],
+    ['Annual battery discharge', formatKwh(get('annual.bess_discharge_kwh'))],
+    ['Annual generator output', formatKwh(get('annual.genset_kwh'))],
+    ['Estimated utility bill before the project', formatUsd(get('annual.bill_before_usd'))],
+    ['Estimated utility bill with the project', formatUsd(get('annual.bill_after_usd'))],
+    ['Peak demand', formatKw(get('annual.peak_kw'))],
+  ];
+  const designRows = [
+    ['Solar array (DC)', formatKw(get('design.pv.kwdc'))],
+    ['Battery usable energy', formatKwh(get('design.bess.kwh_usable'))],
+    ['Battery power', formatKw(get('design.bess.kw'))],
+    ['Generator rating', formatKw(get('design.genset.rated_kw'))],
+    ['Battery siting', String(get('design.bess.siting') ?? 'n/a')],
+  ];
+  const provenance = Array.isArray(result.provenance) ? result.provenance : [];
+  const emRows = [
+    [get('emissions.location_based.method_label') ?? 'Location-based', formatTonnes(get('emissions.location_based.before_kg_co2e')), formatTonnes(get('emissions.location_based.after_kg_co2e'))],
+  ];
+
+  const renderCopy = (id, children, first) => (byId[id] ? <CopySection key={id} section={byId[id]} first={first}>{children}</CopySection> : null);
+
+  return (
+    <div className="mp-root" style={styleVars}>
+      <div className="mp-toolbar mp-no-print">
+        <button type="button" className="mp-print-btn" onClick={() => window.print()}>Download PDF</button>
+        <span className="mp-hint">{'Opens the print dialog; choose "Save as PDF". Nothing is uploaded.'}</span>
+        <PriceSettings markupText={markupText} setMarkupText={setMarkupText} contText={contText} setContText={setContText}
+          mErr={mv.ok ? null : mv.error} cErr={cv.ok ? null : cv.error} />
+        {!b.accent_valid ? <p role="alert" className="mp-error">Accent colour must be a hex value like #1f5fbf; the default is used.</p> : null}
+      </div>
+
+      <article className="mp-doc" aria-label="Feasibility proposal">
+        <header className="mp-cover mp-section mp-first" id="mp-cover">
+          <div className="mp-brand">
+            {b.logo_data_url ? <img className="mp-logo" src={b.logo_data_url} alt={b.company_name ? `${b.company_name} logo` : 'Company logo'} /> : null}
+            <span className="mp-logo-text">{b.logo_text || b.company_name || APP_NAME}</span>
+          </div>
+          <h1>{byId.cover?.heading ?? 'Microgrid feasibility study'}</h1>
+          <p className="mp-sub">{get('site.name')}</p>
+          <dl className="mp-meta">
+            {b.company_name ? <><dt>Prepared by</dt><dd>{b.company_name}</dd></> : null}
+            {b.prepared_for ? <><dt>Prepared for</dt><dd>{b.prepared_for}</dd></> : null}
+            {b.date_iso ? <><dt>Date</dt><dd>{b.date_iso}</dd></> : null}
+            <dt>Load data tier</dt><dd>{String(get('labels.load_tier'))}</dd>
+          </dl>
+          {result.site?.synthetic ? <p className="mp-banner mp-banner-warn">{BANNERS.synthetic}</p> : null}
+          {screening ? <p className="mp-banner mp-banner-warn">{BANNERS.screening}</p> : null}
+          {byId.cover?.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+          <p className="mp-disclaimer" data-testid="cover-disclaimer">{DISCLAIMER}</p>
+        </header>
+
+        {renderCopy('executive_summary')}
+        {renderCopy('site_and_load', (
+          <Table caption="Site" head={['Item', 'Value']} rows={[
+            ['Site', String(get('site.name') ?? 'n/a')],
+            ['Grid emissions subregion', String(get('site.egrid_subregion') ?? 'n/a')],
+            ['Load year', String(get('site.year') ?? 'n/a')],
+          ]} />
+        ))}
+        {renderCopy('recommended_system', <Table caption="System design as simulated" head={['Component', 'Value']} rows={designRows} />)}
+
+        <section className="mp-section" id="mp-performance" aria-labelledby="mp-performance-h">
+          <h2 id="mp-performance-h">Performance</h2>
+          <p>Annual results of the hourly simulation of the design above. All values are estimates from the engine.</p>
+          <Table caption="Simulated annual performance" head={['Measure', 'Estimate']} rows={perfRows} />
+        </section>
+
+        {renderCopy('resilience', <div className="mp-chart"><SurvivalChart result={result} /></div>)}
+        {renderCopy('economics', <PricingTable priced={priced} itc={itc} />)}
+        {renderCopy('incentives', bannerOn ? <p className="mp-banner mp-banner-deadline" role="note">{BANNERS.itcDeadline}</p> : null)}
+        {renderCopy('emissions', (
+          <Table caption="Location-based emissions by method (tonnes CO2e per year)" head={['Method', 'Before', 'After']} rows={emRows} />
+        ))}
+
+        {renderCopy('codes_and_standards', codes.length ? (
+          <ul className="mp-codes">{codes.map((c, i) => <li key={i}><strong>{c.title}</strong>{c.body ? ` ${c.body}` : ''}</li>)}</ul>
+        ) : null)}
+        {renderCopy('bess_fire_safety')}
+
+        <section className="mp-section" id="mp-engineering_studies" aria-labelledby="mp-engineering_studies-h">
+          <h2 id="mp-engineering_studies-h">Engineering studies still required</h2>
+          <p>{ENGINEERING_STUDIES_REQUIRED}</p>
+          <Table caption="Who must confirm what" head={['Reviewer', 'Covers']}
+            rows={Object.values(QUALIFIED_REVIEWERS).map((r) => [r.reviewer, r.covers])} />
+        </section>
+
+        {renderCopy('assumptions_and_sources', (
+          <div className="mp-block">
+            <Table caption="Assumptions used, with unit and source" head={['Assumption', 'Value', 'Unit', 'Source', 'Status']}
+              rows={provenance.map((p) => [
+                String(p.label ?? p.key),
+                typeof p.value === 'number' ? fmtNumber(p.value, Math.abs(p.value) < 1 ? 4 : 2, true) : String(p.value ?? LABELS.notApplicable),
+                String(p.unit ?? ''),
+                String(p.source ?? 'not stated'),
+                SOURCE_STATUS[p.source] ?? (p.source === 'user' || p.source === 'quote' ? p.source : 'not shown'),
+              ])} className="mp-provenance" />
+            <p className="mp-note">Status key: H verified against a primary source; M secondary source; V unverified. User and quote entries carry no source status.</p>
+          </div>
+        ))}
+        {renderCopy('next_steps')}
+
+        <section className="mp-section" id="mp-disclaimers" aria-labelledby="mp-disclaimers-h">
+          <h2 id="mp-disclaimers-h">Disclaimers</h2>
+          <p className="mp-disclaimer">{DISCLAIMER}</p>
+          <p>{NOT_ADVICE_LONG}</p>
+        </section>
+      </article>
+
+      <footer className="mp-print-footer" aria-hidden="true">{DISCLAIMER}</footer>
+    </div>
+  );
+}
