@@ -120,11 +120,14 @@ function hour(c, h, T, e, fuel, reserveAfterKwh, o) {
   let genP = 0, genServe = 0, fuelUsed = 0, running = 0, econRun = 0;
   let curt = 0;
   if (gen && c.test[h] && fuel > 0) {
-    const deficit0 = demand - pv > 0 ? demand - pv : 0;
-    const g = gensetStep(gen, fuel, deficit0 > gen.p_min_kw ? deficit0 : gen.p_min_kw > 0 ? gen.p_min_kw : deficit0, 'LF');
+    // Ruth F-9: a scheduled test run is loaded by the BUILDING load (max(load, p_min)), independent of PV and BESS,
+    // so the project's test-run fuel equals the do-nothing baseline's (pv = 0, no BESS) and is not a spurious credit.
+    // The genset serves up to the full demand; PV that it displaces becomes surplus (BESS charge -> export -> curtail).
+    const testReq = load > gen.p_min_kw ? load : gen.p_min_kw > 0 ? gen.p_min_kw : load;
+    const g = gensetStep(gen, fuel, testReq, 'LF');
     if (g.p_kw > 0) {
       genP = g.p_kw;
-      genServe = genP < deficit0 ? genP : deficit0;
+      genServe = genP < demand ? genP : demand;
       curt += genP - genServe; // load-bank excess of a test run
       fuelUsed += g.fuel_used_gal;
       fuel = g.fuel_gal_next;
@@ -211,8 +214,11 @@ function fillReserve(c, dayStart, dayEnd, T) {
 
 /**
  * Simulate hours [h0, h1) at target T. Returns max import; end state in st. Records into rec when given.
+ * Hana D-06: a bisection trial (rec null) passes `stopAbove`; the run stops at the first hour whose import exceeds it
+ * and returns that import. The caller only tests `maxImp <= stopAbove`, so feasibility decisions (and therefore every
+ * target and every recorded flow) are bit-identical to the full-range run; the trial end state is discarded.
  */
-function simRange(c, h0, h1, T, st, rec, o) {
+function simRange(c, h0, h1, T, st, rec, o, stopAbove = Infinity) {
   let e = st.e;
   let fuel = st.fuel;
   let prevRun = st.prevRun;
@@ -228,7 +234,10 @@ function simRange(c, h0, h1, T, st, rec, o) {
       e = o[F_E];
       fuel = o[F_FUEL];
       prevRun = o[F_RUN] === 1;
-      if (o[F_IMP] > maxImp) maxImp = o[F_IMP];
+      if (o[F_IMP] > maxImp) {
+        maxImp = o[F_IMP];
+        if (maxImp > stopAbove) return maxImp; // infeasible trial: decided (D-06)
+      }
       if (rec) {
         rec.pv_used_kw[h] = o[F_PV_USED];
         rec.bess_charge_kw[h] = o[F_CH];
@@ -263,12 +272,12 @@ function monthTarget(c, m, st, tol, o) {
   const trial = { e: 0, fuel: 0, prevRun: false };
   // Check lo first: a battery may hold the whole month at 0 kW.
   trial.e = st.e; trial.fuel = st.fuel; trial.prevRun = st.prevRun;
-  if (simRange(c, h0, h1, lo, trial, null, o) <= lo + FEAS_TOL_KW) return lo;
+  if (simRange(c, h0, h1, lo, trial, null, o, lo + FEAS_TOL_KW) <= lo + FEAS_TOL_KW) return lo;
   const t = tol > 1e-12 * hi ? tol : 1e-12 * hi;
   for (let it = 0; it < 200 && hi - lo > t; it++) {
     const mid = lo + (hi - lo) / 2;
     trial.e = st.e; trial.fuel = st.fuel; trial.prevRun = st.prevRun;
-    if (simRange(c, h0, h1, mid, trial, null, o) <= mid + FEAS_TOL_KW) hi = mid;
+    if (simRange(c, h0, h1, mid, trial, null, o, mid + FEAS_TOL_KW) <= mid + FEAS_TOL_KW) hi = mid;
     else lo = mid;
   }
   return hi;
@@ -403,7 +412,8 @@ export function islandedStep(state, { pv_kw, critical_kw }, ctx) {
   const bat = ctx.battery && ctx.battery.present ? ctx.battery : null;
   const gen = ctx.genset && ctx.genset.present ? ctx.genset : null;
   const strat = ctx.strategy === 'CC' ? 'CC' : 'LF';
-  const batGfm = !!(bat && bat.kw > 0);
+  // Grace F-04: grid-forming battery = present && kw > 0 && grid_forming !== false (identical rule in outage.js).
+  const batGfm = !!(bat && bat.kw > 0 && bat.grid_forming !== false);
   const genGfm = !!(gen && gen.rated_kw > 0);
   let e = state.e_kwh;
   let fuel = state.fuel_gal;

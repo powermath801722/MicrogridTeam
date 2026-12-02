@@ -4,10 +4,27 @@
 
 import { runAnalysis } from './index.js';
 import { runSizing } from './sizing.js';
-import { parseLoadCsv } from './load.js';
+import { parseIntervalCsv, toSiteLoad } from './ingest/index.js';
 
 function plainArr(a) {
   return a === null || a === undefined ? null : ArrayBuffer.isView(a) ? Array.from(a) : a;
+}
+
+/**
+ * Decision D2: the ONE CSV parser is ingest/parseIntervalCsv (15/30/60-min, kW or kWh, DST, formula neutralising,
+ * CRITICAL_CLIPPED), in STRICT gap mode (max_gap_fraction 0: any missing hour is a hard failure with a row number,
+ * REQ-DAT-02). Reply shape (CsvUpload contract): ok, rows, year, site_kw, critical_kw (number[] | null),
+ * dropped_feb29, warnings [{code, severity, module, message}], errors [{code, path, message, row?, line?}].
+ * `year` is the non-leap calendar year the engine simulates (toSiteLoad: schema requires a non-leap site.load.year);
+ * `data_year` is the year found in the file.
+ */
+export function parseCsvStrict(text, byte_length) {
+  const p = parseIntervalCsv(text, { byte_length, max_gap_fraction: 0, max_gap_hours: 0 });
+  if (!p.ok) return { ok: false, errors: p.errors, warnings: p.warnings || [] };
+  const sl = toSiteLoad(p);
+  return {
+    ...p, data_year: p.year, year: sl.load.year, site_kw: sl.load.hourly_kw, critical_kw: plainArr(sl.critical_hourly_kw),
+  };
 }
 
 /** Handle one request message; `post` receives every reply in order. Never throws. */
@@ -27,9 +44,7 @@ export function handleMessage(msg, post) {
       const sizing = runSizing(msg.site, msg.design, msg.assumptions, { budget_cap_usd: o.budget_cap_usd ?? null, onProgress });
       post({ type: 'sizing', id, sizing });
     } else if (msg.type === 'parse_csv') {
-      const p = parseLoadCsv(msg.text, { byte_length: msg.byte_length });
-      const parsed = p.ok ? { ...p, site_kw: plainArr(p.site_kw), critical_kw: plainArr(p.critical_kw) } : p;
-      post({ type: 'csv', id, parsed });
+      post({ type: 'csv', id, parsed: parseCsvStrict(msg.text, msg.byte_length) });
     } else {
       throw Object.assign(new Error(`Unknown message type "${String(msg.type).slice(0, 40)}".`), { code: 'UNKNOWN_TYPE' });
     }

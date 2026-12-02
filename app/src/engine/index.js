@@ -24,9 +24,8 @@ import { runDispatch } from './dispatch.js';
 import { simulateOutages, MAX_OUTAGE_H } from './outage.js';
 import { computeItc } from './incentives.js';
 import { buildCapexLines, runFinance, checkCapexGuards } from './finance.js';
-import { computeEmissions, emissionsWarnings } from './emissions.js';
+import { computeEmissions, emissionsWarnings, EGRID2023 } from './emissions.js';
 import { DEFAULT_LABELS } from '../data/defaults.js';
-import egrid from '../data/egrid2023.json';
 
 export const ENGINE_VERSION = '1.0.0';
 const N = 8760;
@@ -37,11 +36,14 @@ const LATER_YEAR_PEAK_TOL_KW = 1e-3;
 
 function batteryParamsFor(bess, soh) {
   if (!(bess.kw > 0 && bess.kwh_usable > 0)) return null;
-  return makeBatteryParams({
+  const p = makeBatteryParams({
     kwh_usable: bess.kwh_usable, kwh_nameplate: bess.kwh_nameplate, kw: bess.kw, rte_ac: bess.rte_ac,
     soc_min: bess.soc_min, soc_max: bess.soc_max, resilience_soc_floor: bess.resilience_soc_floor ?? null,
     aux_fraction: bess.aux_fraction, soh,
   });
+  // Grace F-04: carry design.bess.grid_forming (default true when absent) onto the params object; outage.js and
+  // dispatch.islandedStep both use grid-forming = present && kw > 0 && grid_forming !== false.
+  return { ...p, grid_forming: bess.grid_forming !== false };
 }
 
 function gensetParamsFor(g, rated_kw, tank_gal) {
@@ -50,7 +52,19 @@ function gensetParamsFor(g, rated_kw, tank_gal) {
     rated_kw, tank_gal, fuel: g.fuel, f0_gal_per_h_per_kw: g.f0_gal_per_h_per_kw, f1_gal_per_kwh: g.f1_gal_per_kwh,
     min_load_ratio: g.min_load_ratio, dispatch_mode: g.dispatch_mode, permit_non_emergency_tier4: g.permit_non_emergency_tier4 === true,
     spinning_reserve_fraction: g.spinning_reserve_fraction, test_hours_per_yr: g.test_hours_per_yr,
+    nfpa110_class: g.nfpa110_class ?? null, // Grace F-07 / Henrik: tank-hours check vs NFPA 110 Class [S51 M], user/V
   });
+}
+
+/**
+ * Analysis year for BENCHMARK_STALE (Ruth F-7): assumptions.analysis_year when given, else the year of
+ * assumptions.itc.begin_construction ('YYYY-...'), else null (no staleness check). Deterministic: never the clock.
+ */
+export function analysisYear(A) {
+  if (Number.isInteger(A.analysis_year)) return A.analysis_year;
+  const bc = A.itc && A.itc.begin_construction;
+  const m = typeof bc === 'string' ? /^(\d{4})-/.exec(bc) : null;
+  return m ? Number(m[1]) : null;
 }
 
 function sumArr(a) {
@@ -185,7 +199,18 @@ function compose(site, design, assumptions, options) {
   const genRated = gen.source === 'none' ? 0 : gen.rated_kw;
   const battery1 = batteryParamsFor(bess, 1);
   const genset = gensetParamsFor(gen, genRated, gen.tank_gal);
-  if (genset) warnings.push(...gensetWarnings(genset));
+  if (genset) {
+    let critPeak = 0;
+    for (let h = 0; h < N; h++) if (crit.critical_kw[h] > critPeak) critPeak = crit.critical_kw[h];
+    warnings.push(...gensetWarnings(genset, { critical_kw: critPeak }));
+  }
+  const hasExistingGenset = !!(site.existing_genset && site.existing_genset.rated_kw > 0);
+  if (hasExistingGenset && gen.source !== 'existing') {
+    // Decision D1 (life safety, Grace F-01): an existing emergency genset is never removed silently.
+    warnings.push(warn('EXISTING_GENSET_REMOVED', 'index',
+      `The site has an existing ${site.existing_genset.rated_kw} kW emergency generator, but this design ${gen.source === 'new' ? 'replaces it with a new generator' : 'has no generator'}. Removing or replacing an emergency generator needs confirmation by the licensed engineer of record and the authority having jurisdiction (NFPA 110 emergency power supply); these results assume it is gone.`,
+      { severity: 'warn', result_key: 'design.genset' }));
+  }
   const test_hours = genset ? testSchedule({ calendar, test_hours_per_yr: gen.test_hours_per_yr }) : new Uint8Array(N);
   const tariff = site.tariff;
   const rate_index = buildRateIndex({ tariff, calendar });
@@ -238,6 +263,21 @@ function compose(site, design, assumptions, options) {
   const lazy = fast && options._lazy_outage === true;
   const out = lazy ? coveredOutage(duration_h, maxD) /* placeholder, replaced by the thunk; never returned */ : computeOutage();
   if (!lazy) warnings.push(...out.warnings);
+  // Ruth F-2 / decision D4: N-1 survival = the same outage simulation with the genset failed (genset null, same
+  // year-1 SOC trajectory), at the goal duration only. null when the design has no genset.
+  let survivedWithoutGenset = null;
+  if (genset && !lazy) {
+    survivedWithoutGenset = simulateOutages({ ...outageArgs, genset: null, max_duration_h: duration_h }).fraction_survived;
+  }
+  const goalMin = site.resilience_goal.min_fraction_survived;
+  const goalPass = out.fraction_survived >= goalMin;
+  const gensetDependent = survivedWithoutGenset !== null && goalPass && !(survivedWithoutGenset >= goalMin);
+  if (gensetDependent) {
+    const pct = (x) => String(Math.round(x * 1000) / 10); // message text only; Result numbers are unrounded
+    warnings.push(warn('GENSET_SINGLE_POINT_OF_FAILURE', 'index',
+      `The resilience goal is met only because of the generator. If it fails to start or run, ${pct(survivedWithoutGenset)} % of outage start hours survive ${duration_h} h (goal ${pct(goalMin)} %). Survival assumes the generator always starts and runs.`,
+      { severity: 'warn', result_key: 'outage.fraction_survived_without_genset' }));
+  }
 
   // 8. Project years.
   const N_years = A.horizon_years;
@@ -292,7 +332,8 @@ function compose(site, design, assumptions, options) {
   };
   const capex_lines = buildCapexLines({ design: D, capex: A.capex, sizes });
   warnings.push(...checkCapexGuards({ capex: A.capex, bess_kwh_usable: sizes.bess_kwh_usable }));
-  const itc = computeItc({ capex_lines, itc: A.itc, pv_kwac: pv1.inverter_kwac, bess_kw: sizes.bess_kw });
+  const itc = computeItc({ capex_lines, itc: A.itc, pv_kwac: pv1.inverter_kwac, bess_kw: sizes.bess_kw,
+    elective_pay: A.tax_status === 'tax_exempt' }); // Elena relay: tax-exempt owners claim via elective pay (§6417)
   warnings.push(...itc.warnings);
   let unservedAvoided = 0;
   if (A.resilience_value && A.resilience_value.enabled && !lazy) {
@@ -310,6 +351,8 @@ function compose(site, design, assumptions, options) {
     horizon_years: N_years, discount_rate: A.discount_rate, tax_rate: A.tax_rate, escalation: A.escalation, capex_lines, itc,
     macrs: A.macrs, om: A.om, replacements: A.replacements, yearly, resilience_value: A.resilience_value,
     unserved_avoided_kwh_per_yr: unservedAvoided, fuel: A.fuel, genset_fuel: gen.fuel, sizes: { pv_kwac: pv1.inverter_kwac },
+    tax_status: A.tax_status ?? null, // Sam/Jonah relay: explicit owner tax status (Ruth F-4); null -> inferred by finance.js
+    analysis_year: analysisYear(A), // Ruth F-7 (Ben): BENCHMARK_STALE; from assumptions, never the clock
   });
   warnings.push(...(fin.warnings || []));
 
@@ -317,8 +360,10 @@ function compose(site, design, assumptions, options) {
   const loadS = loadStats(load);
   const critS = loadStats(crit.critical_kw);
   const emissions = computeEmissions({
-    egrid, subregion: site.location.egrid_subregion, import_kwh_before: sumArr(baselineImport), import_kwh_after: d1.annual.import_kwh,
+    egrid: EGRID2023, subregion: site.location.egrid_subregion, import_kwh_before: sumArr(baselineImport), import_kwh_after: d1.annual.import_kwh,
     export_kwh: d1.annual.export_kwh, genset_fuel_gal: d1.annual.genset_fuel_gal, diesel_kg_co2_per_gal: A.emissions.diesel_kg_co2_per_gal,
+    // Ruth F-5: baseline (do-nothing) test-run fuel of an existing genset; emissions.js nets onsite after - before.
+    genset_fuel_gal_before: fuelBefore,
   });
   warnings.push(...emissionsWarnings(emissions));
 
@@ -356,7 +401,10 @@ function compose(site, design, assumptions, options) {
     unserved_critical_hours_mean: out.unserved_critical_hours_mean, fuel_used_gal_mean: out.fuel_used_gal_mean,
     fuel_used_gal_max: out.fuel_used_gal_max,
     goal: { duration_h, min_fraction_survived: site.resilience_goal.min_fraction_survived,
-      pass: out.fraction_survived >= site.resilience_goal.min_fraction_survived },
+      pass: goalPass },
+    grid_forming: out.grid_forming !== false,
+    fraction_survived_without_genset: survivedWithoutGenset,
+    genset_dependent: gensetDependent,
   };
   const finance = withoutWarnings(fin);
   finance.itc = withoutWarnings(fin.itc || {});

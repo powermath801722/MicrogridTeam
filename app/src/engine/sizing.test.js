@@ -14,9 +14,32 @@ function toy(npvOf, survOf) {
 
 describe('candidate grid', () => {
   const grid = buildCandidateGrid({ site, design, assumptions });
-  it('has 10 PV × (1 + 9×3) BESS × 3 genset options = 840 candidates in fixed order', () => {
-    expect(grid.length).toBe(PV_STEPS * (1 + (BESS_STEPS - 1) * 3) * 3);
+  it('has 10 PV × (1 + 9×3) BESS × 1 genset option (existing only, D1) = 280 candidates in fixed order', () => {
+    expect(grid.length).toBe(PV_STEPS * (1 + (BESS_STEPS - 1) * 3) * 1);
     expect(grid.map((c) => c.index)).toEqual(grid.map((_, i) => i));
+  });
+  it('REG F-01 an existing emergency genset is kept in every candidate (never none, never replaced)', () => {
+    for (const id of ['bayview-clinic', 'riverside-water']) {
+      const x = loadSampleSite(id);
+      const g = buildCandidateGrid(x);
+      expect(g.length).toBe(280);
+      for (const c of g) {
+        expect(c.genset_option).toBe('existing');
+        expect(c.design.genset.source).toBe('existing');
+        expect(c.design.genset.rated_kw).toBe(x.site.existing_genset.rated_kw);
+        expect(c.design.genset.tank_gal).toBe(x.site.existing_genset.tank_gal);
+      }
+    }
+    // Without an existing genset: 'none' and 'new' (10 × 28 × 2 = 560).
+    const h = loadSampleSite('harbor-school');
+    const gh = buildCandidateGrid(h);
+    expect(gh.length).toBe(560);
+    expect([...new Set(gh.map((c) => c.genset_option))]).toEqual(['none', 'new']);
+  });
+  it('REG F-01 runSizing on a site with an existing genset returns only designs that keep it', () => {
+    const r = runSizing(site, design, assumptions, { exhaustive: true,
+      evaluate: (s, d) => ({ ok: true, capex_usd: d.pv.kwdc, npv_usd: -d.pv.kwdc, fraction_survived: 1, meets_goal: true }) });
+    for (const c of [...r.top, ...r.pareto]) expect(c.design.genset.source).toBe('existing');
   });
   it('PV max = roof limit (2,600 m2 × 0.18 = 468 kWdc); BESS max = 4 × average daily critical kWh', () => {
     const maxPv = Math.max(...grid.map((c) => c.design.pv.kwdc));
@@ -31,8 +54,12 @@ describe('candidate grid', () => {
       expect(c.design.bess.kwh_nameplate).toBeGreaterThanOrEqual(c.design.bess.kwh_usable);
       expect(c.design.genset.dispatch_mode).toBe('emergency_only');
     }
-    const peak = Math.max(...site.critical.hourly_kw);
-    expect(grid.find((c) => c.genset_option === 'new').design.genset.rated_kw).toBeCloseTo(1.25 * peak, 9);
+    const h = loadSampleSite('harbor-school');
+    const gh = buildCandidateGrid(h);
+    const peak = Math.max(...h.site.critical.hourly_kw);
+    const newG = gh.find((c) => c.genset_option === 'new').design.genset;
+    expect(newG.rated_kw).toBeCloseTo(1.25 * peak, 9);
+    expect(newG.dispatch_mode).toBe('emergency_only');
   });
 });
 

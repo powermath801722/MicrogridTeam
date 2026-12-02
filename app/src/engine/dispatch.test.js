@@ -294,3 +294,84 @@ describe('one code path: cross-checks with battery.js and outage.js', () => {
     }
   });
 });
+
+describe('fix round v1 regressions (dispatch)', () => {
+  it('REG F-9 test runs load the genset by the building load: same fuel and kWh with or without PV/BESS (seed 81)', () => {
+    const { load, pv } = randomYear(81);
+    const tests = testSchedule({ calendar: cal, test_hours_per_yr: 52 });
+    const zero = new Float64Array(N);
+    const mk = () => gen(150, { tank_gal: 500, dispatch_mode: 'emergency_only' });
+    const base = runDispatch({ calendar: cal, load_kw: load, pv_ac_kw: zero, genset: mk(), rate_index: RI, tariff: TARIFF,
+      dispatch: { peak_shaving: false, allow_export: false, export_cap_kw: 0 }, test_hours: tests });
+    const proj = runDispatch({ calendar: cal, load_kw: load, pv_ac_kw: pv, battery: bat(400, 120), genset: mk(), rate_index: RI,
+      tariff: TARIFF, dispatch: {}, test_hours: tests });
+    expect(base.annual.genset_fuel_gal).toBeGreaterThan(0);
+    expect(proj.annual.genset_fuel_gal).toBe(base.annual.genset_fuel_gal);
+    expect(proj.annual.genset_kwh).toBe(base.annual.genset_kwh);
+    // Hourly energy balance still holds in test hours (PV displaced by the test becomes surplus).
+    const H = proj.hourly;
+    for (let h = 0; h < N; h++) {
+      if (!tests[h]) continue;
+      const supply = pv[h] + H.genset_kw[h] + H.bess_discharge_kw[h] + H.grid_import_kw[h];
+      const use = load[h] + H.bess_aux_kw[h] + H.bess_charge_kw[h] + H.grid_export_kw[h] + H.curtail_kw[h];
+      expect(Math.abs(supply - use)).toBeLessThan(BALANCE_TOL_KWH);
+    }
+  });
+
+  it('REG F-04 a grid-following battery (grid_forming false) cannot form an island; with a genset it is not dispatched islanded', () => {
+    const b = { ...bat(400, 120), grid_forming: false };
+    const r = islandedStep({ e_kwh: 300, fuel_gal: 0 }, { pv_kw: 50, critical_kw: 30 }, { battery: b, genset: null, strategy: 'LF' });
+    expect(r.served_kw).toBe(0);
+    expect(r.unserved_kw).toBe(30);
+    expect(r.state_next.e_kwh).toBe(300);
+    const g = gen(90);
+    const x = islandedStep({ e_kwh: 300, fuel_gal: 100 }, { pv_kw: 0, critical_kw: 60 }, { battery: b, genset: g, strategy: 'LF' });
+    expect(x.flows.bess_discharge_kw).toBe(0);
+    expect(x.flows.genset_kw).toBeGreaterThan(0);
+    // default (absent) and explicit true behave as grid-forming
+    const y = islandedStep({ e_kwh: 300, fuel_gal: 0 }, { pv_kw: 0, critical_kw: 30 }, { battery: { ...b, grid_forming: true }, genset: null, strategy: 'LF' });
+    expect(y.unserved_kw).toBe(0);
+  });
+
+  for (const [seed, withGen] of [[91, true], [92, false]]) {
+    it(`REG F-04 islandedStep with grid_forming false matches outage.js exactly (seed ${seed}, gen=${withGen})`, () => {
+      const { load, pv, crit } = randomYear(seed);
+      const b = { ...bat(400, 120), grid_forming: false };
+      const g = withGen ? gen(90, { tank_gal: 120 }) : null;
+      const d = runDispatch({ calendar: cal, load_kw: load, pv_ac_kw: pv, battery: b, genset: g, rate_index: RI, tariff: TARIFF, dispatch: {} });
+      const D = 24;
+      const o = simulateOutages({ pv_ac_kw: pv, critical_kw: crit, e_start_kwh: d.e_start_kwh, fuel_start_gal: d.fuel_start_gal,
+        battery: b, genset: g, strategy: 'LF', duration_h: D, max_duration_h: D });
+      expect(o.grid_forming).toBe(withGen);
+      for (let s = 0; s < N; s += 1) {
+        let st = { e_kwh: d.e_start_kwh[s], fuel_gal: g ? d.fuel_start_gal[s] : 0 };
+        let k = 0;
+        for (; k < D; k++) {
+          const idx = (s + k) % N;
+          const r = islandedStep(st, { pv_kw: pv[idx], critical_kw: crit[idx] }, { battery: b, genset: g, strategy: 'LF' });
+          st = r.state_next;
+          if (r.unserved_kw > 1e-9) break;
+        }
+        expect(k).toBe(o.survived_h_by_start[s]);
+      }
+    });
+  }
+});
+
+describe('REG D-06 early-exit bisection trials keep the dispatch exact', () => {
+  for (const seed of [101, 102]) {
+    it(`REG D-06 every month's recorded peak import is within the bisected target and runs are deterministic (seed ${seed})`, () => {
+      const { load, pv } = randomYear(seed);
+      const args = { calendar: cal, load_kw: load, pv_ac_kw: pv, battery: bat(600, 200), rate_index: RI, tariff: TARIFF, dispatch: {} };
+      const a = runDispatch(args);
+      const b = runDispatch(args);
+      expect(Array.from(b.hourly.grid_import_kw)).toEqual(Array.from(a.hourly.grid_import_kw));
+      expect(Array.from(b.target_kw)).toEqual(Array.from(a.target_kw));
+      for (let m = 0; m < 12; m++) {
+        let mx = 0;
+        for (let h = cal.month_start_hour[m]; h < cal.month_start_hour[m + 1]; h++) if (a.hourly.grid_import_kw[h] > mx) mx = a.hourly.grid_import_kw[h];
+        expect(mx).toBeLessThanOrEqual(a.target_kw[m] + 1e-6);
+      }
+    });
+  }
+});

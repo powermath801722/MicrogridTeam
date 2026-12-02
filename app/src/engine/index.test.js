@@ -1,7 +1,7 @@
 // index.test.js: runAnalysis composition on the Bayview sample site (integration) + sizing timing.
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { runAnalysis, ENGINE_VERSION } from './index.js';
+import { runAnalysis, ENGINE_VERSION, analysisYear } from './index.js';
 import { runSizing } from './sizing.js';
 import { validateResult } from './schema.js';
 import { loadSampleSite, SAMPLE_SITES } from '../data/sample-site/index.js';
@@ -105,4 +105,105 @@ describe('runSizing on Bayview (real engine)', () => {
     expect(s.top.length).toBeGreaterThan(0);
     expect(ms).toBeLessThan(6000); // 2x margin over the 3 s budget (REQ-ENG-13 AC1)
   }, 60000);
+});
+
+describe('fix round v1 regressions (index)', () => {
+  const run = (id, mut) => {
+    const x = loadSampleSite(id);
+    if (mut) mut(x);
+    const y = runAnalysis(x.site, x.design, x.assumptions, { include_hourly: false });
+    expect(y.ok, JSON.stringify(y.errors)).toBe(true);
+    return y;
+  };
+  const noStorage = (x) => { x.design.bess.kw = 0; x.design.bess.kwh_usable = 0; x.design.bess.kwh_nameplate = 0; };
+  const codes = (y) => y.warnings.map((w) => w.code);
+
+  it('REG F-2 N-1: fraction_survived_without_genset is reported and never exceeds fraction_survived; null without a genset', () => {
+    const y = run('bayview-clinic');
+    const o = y.outage;
+    expect(typeof o.fraction_survived_without_genset).toBe('number');
+    expect(o.fraction_survived_without_genset).toBeGreaterThanOrEqual(0);
+    expect(o.fraction_survived_without_genset).toBeLessThanOrEqual(o.fraction_survived);
+    expect(o.genset_dependent).toBe(o.goal.pass && o.fraction_survived_without_genset < o.goal.min_fraction_survived);
+    expect(codes(y).includes('GENSET_SINGLE_POINT_OF_FAILURE')).toBe(o.genset_dependent);
+    const h = run('harbor-school', (x) => { x.design.genset.source = 'none'; x.design.genset.rated_kw = 0; x.design.genset.tank_gal = 0; });
+    expect(h.outage.fraction_survived_without_genset).toBe(null);
+    expect(h.outage.genset_dependent).toBe(false);
+  });
+
+  it('REG F-2 a genset-only design that meets the goal is flagged genset_dependent with N-1 survival 0', () => {
+    const y = run('bayview-clinic', (x) => { noStorage(x); x.design.pv.kwdc = 0; x.site.resilience_goal.min_fraction_survived = 0.5; });
+    expect(y.outage.fraction_survived_without_genset).toBe(0);
+    if (y.outage.goal.pass) {
+      expect(y.outage.genset_dependent).toBe(true);
+      const w = y.warnings.find((x) => x.code === 'GENSET_SINGLE_POINT_OF_FAILURE');
+      expect(w.severity).toBe('warn');
+      expect(w.result_key).toBe('outage.fraction_survived_without_genset');
+    } else {
+      expect(y.outage.genset_dependent).toBe(false);
+    }
+  });
+
+  it('REG F-05 outage.grid_forming is carried into the Result (false for PV-only, true with BESS or genset)', () => {
+    expect(run('bayview-clinic').outage.grid_forming).toBe(true);
+    const pvOnly = run('harbor-school', (x) => { noStorage(x); x.design.genset.source = 'none'; x.design.genset.rated_kw = 0; x.design.genset.tank_gal = 0; x.design.pv.kwdc = 300; });
+    expect(pvOnly.outage.grid_forming).toBe(false);
+    expect(pvOnly.outage.fraction_survived).toBe(0);
+  });
+
+  it('REG F-04 design.bess.grid_forming false makes a battery-only design non-grid-forming; absent defaults to true', () => {
+    const noGen = (x) => { x.design.genset.source = 'none'; x.design.genset.rated_kw = 0; x.design.genset.tank_gal = 0; };
+    const dflt = run('harbor-school', (x) => { noGen(x); delete x.design.bess.grid_forming; });
+    const gfl = run('harbor-school', (x) => { noGen(x); x.design.bess.grid_forming = false; });
+    expect(dflt.design.bess.kw).toBeGreaterThan(0);
+    expect(dflt.outage.grid_forming).toBe(true);
+    expect(gfl.outage.grid_forming).toBe(false);
+    expect(gfl.outage.fraction_survived).toBe(0);
+    // Grid-connected economics do not depend on grid-forming capability.
+    expect(gfl.finance.npv_usd).toBe(dflt.finance.npv_usd);
+  });
+
+  it('REG F-01 a user design that drops or replaces the existing emergency genset carries EXISTING_GENSET_REMOVED', () => {
+    expect(codes(run('bayview-clinic'))).not.toContain('EXISTING_GENSET_REMOVED');
+    const none = run('bayview-clinic', (x) => { x.design.genset.source = 'none'; x.design.genset.rated_kw = 0; x.design.genset.tank_gal = 0; });
+    const w = none.warnings.find((x) => x.code === 'EXISTING_GENSET_REMOVED');
+    expect(w && w.severity).toBe('warn');
+    const repl = run('bayview-clinic', (x) => { x.design.genset.source = 'new'; });
+    expect(codes(repl)).toContain('EXISTING_GENSET_REMOVED');
+  });
+
+  it('REG F-5 baseline test-run fuel reaches emissions: a do-nothing design has zero on-site delta and no NET_EMISSIONS_INCREASE', () => {
+    const y = run('bayview-clinic', (x) => { noStorage(x); x.design.pv.kwdc = 0; });
+    expect(y.emissions.onsite_before_kg_co2).toBeGreaterThan(0);
+    expect(y.emissions.onsite_delta_kg_co2).toBe(0);
+    expect(codes(y)).not.toContain('NET_EMISSIONS_INCREASE');
+  });
+
+  it('REG F-9 test runs at the same building load: PV + BESS do not create a spurious fuel credit (Bayview)', () => {
+    const y = run('bayview-clinic');
+    expect(y.annual.genset_fuel_gal).toBeGreaterThan(0);
+    expect(y.emissions.onsite_delta_kg_co2).toBe(0); // emergency-only genset: only tests run, same fuel as the baseline
+    const rows = y.finance.cashflows || [];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const c of rows) if (c.year >= 1) expect(c.fuel_usd === 0).toBe(true); // -0 from finance's sign convention is fine
+  });
+});
+
+describe('analysis year (Ben relay, Ruth F-7)', () => {
+  it('REG F-7 analysis_year: explicit value, else begin_construction year, else null (never the clock)', () => {
+    expect(analysisYear({ analysis_year: 2027, itc: { begin_construction: '2025-01-01' } })).toBe(2027);
+    expect(analysisYear({ itc: { begin_construction: '2026-03-15' } })).toBe(2026);
+    expect(analysisYear({ itc: { begin_construction: null } })).toBe(null);
+    expect(analysisYear({})).toBe(null);
+  });
+});
+
+describe('Henrik relay (Grace F-07)', () => {
+  it('REG F-07 design.genset.nfpa110_class reaches gensetWarnings: a Class 96 on a small tank warns', () => {
+    const x = loadSampleSite('bayview-clinic');
+    x.design.genset.nfpa110_class = 96;
+    const y = runAnalysis(x.site, x.design, x.assumptions, { include_hourly: false });
+    expect(y.ok, JSON.stringify(y.errors)).toBe(true);
+    expect(y.warnings.map((w) => w.code)).toContain('GENSET_TANK_BELOW_NFPA110_CLASS');
+  });
 });

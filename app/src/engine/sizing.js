@@ -6,9 +6,11 @@
 //   BESS    10 values: i/9 × 4 × average daily critical kWh (usable), i = 0..9; durations {1, 2, 4} h (kW = kWh/h);
 //           kWh = 0 has no duration (one "no battery" option). Nameplate = usable × the base design's
 //           nameplate/usable ratio (1.0 when the base design has no battery).
-//   Genset  fixed order: 'existing' (only if site.existing_genset), 'none', 'new' (rated = 1.25 × critical peak,
-//           tank = goal duration × full-rated fuel rate, emergency-only).
-//   -> 10 × 28 × 3 = 840 candidates with an existing genset, 560 without (docs/06: "~600").
+//   Genset  with site.existing_genset: ONLY 'existing' (decision D1, Grace F-01, life safety: the search never removes
+//           or replaces an existing emergency generator; that needs the engineer of record and the AHJ, NFPA 110 [S51 M]).
+//           Without one: fixed order 'none', 'new' (rated = 1.25 × critical peak, tank = goal duration × full-rated
+//           fuel rate, emergency-only).
+//   -> 10 × 28 × 1 = 280 candidates with an existing genset, 10 × 28 × 2 = 560 without (docs/06: "~600").
 // Objective: after-tax NPV (finance.npv_usd), subject to the resilience goal (outage.goal.pass), the area limit (by
 // construction) and an optional budget cap (capex_total_usd <= budget_cap_usd).
 //
@@ -60,12 +62,15 @@ function gensetOptions(site, design) {
   const D = site.resilience_goal.duration_h;
   const opts = [];
   const base = { ...clone(g), dispatch_mode: 'emergency_only', permit_non_emergency_tier4: false };
-  if (site.existing_genset && site.existing_genset.rated_kw > 0) {
+  const existing = !!(site.existing_genset && site.existing_genset.rated_kw > 0);
+  if (existing) {
+    // D1: keep the existing emergency genset in every candidate; no 'none' and no 'new' (replacement) option.
     opts.push({ id: 'existing', g: { ...base, source: 'existing', rated_kw: site.existing_genset.rated_kw,
       tank_gal: site.existing_genset.tank_gal, fuel: site.existing_genset.fuel || g.fuel } });
+  } else {
+    opts.push({ id: 'none', g: { ...base, source: 'none', rated_kw: 0, tank_gal: 0 } });
   }
-  opts.push({ id: 'none', g: { ...base, source: 'none', rated_kw: 0, tank_gal: 0 } });
-  return { opts, D, base };
+  return { opts, D, base, existing };
 }
 
 /**
@@ -74,11 +79,13 @@ function gensetOptions(site, design) {
  */
 export function buildCandidateGrid({ site, design, assumptions }) {
   const lim = siteLimits(site, design, assumptions);
-  const { opts, D, base } = gensetOptions(site, design);
-  const newRated = NEW_GENSET_FACTOR * lim.critPeak;
-  const f0 = val(design.genset.f0_gal_per_h_per_kw);
-  const f1 = val(design.genset.f1_gal_per_kwh);
-  opts.push({ id: 'new', g: { ...base, source: 'new', rated_kw: newRated, tank_gal: D * (f0 * newRated + f1 * newRated) } });
+  const { opts, D, base, existing } = gensetOptions(site, design);
+  if (!existing) {
+    const newRated = NEW_GENSET_FACTOR * lim.critPeak;
+    const f0 = val(design.genset.f0_gal_per_h_per_kw);
+    const f1 = val(design.genset.f1_gal_per_kwh);
+    opts.push({ id: 'new', g: { ...base, source: 'new', rated_kw: newRated, tank_gal: D * (f0 * newRated + f1 * newRated) } });
+  }
 
   const out = [];
   for (let pi = 0; pi < PV_STEPS; pi++) {
