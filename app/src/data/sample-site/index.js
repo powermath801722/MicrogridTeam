@@ -46,6 +46,7 @@ function assumptions() {
   a.itc.begin_construction = '2027-04-01';
   a.itc.placed_in_service = '2027-12-15';
   // Clinic, school and water plant are likely tax-exempt owners (elective pay): no income-tax shield (per economics-finance-analyst).
+  a.tax_status = 'tax_exempt';
   a.tax_rate = { ...a.tax_rate, value: 0, note: 'Sample sites: tax-exempt owner assumed (user assumption). Not tax advice.' };
   return a;
 }

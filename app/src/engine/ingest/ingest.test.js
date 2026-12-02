@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { parseIntervalCsv, toSiteLoad, calendarYearFor, neutralizeFormula, CSV_MAX_ROWS } from './index.js';
+import { parseIntervalCsv as parseStrict, LENIENT_MAX_GAP_FRACTION, toSiteLoad, calendarYearFor, neutralizeFormula, CSV_MAX_ROWS } from './index.js';
 import { tokenize, detectDelimiter, utf8Length } from './csv.js';
 import { loadSampleSite } from '../../data/sample-site/index.js';
 import { validateSite } from '../schema.js';
@@ -34,6 +34,9 @@ function hourlyCsv({ year = 2025, header = 'timestamp_lst,site_kw,critical_kw', 
   return lines.join('\n') + '\n';
 }
 const err = (r) => r.errors[0];
+// Gap-filling tests opt in to leniency; the default is strict (D2).
+const parseIntervalCsv = (text, opts = {}) => parseStrict(text, { max_gap_fraction: LENIENT_MAX_GAP_FRACTION, ...opts });
+const strictParse = parseStrict;
 
 describe('hourly happy path', () => {
   it('parses a full hourly year to exactly 8,760 values (REQ-DAT-02 AC1)', () => {
@@ -378,5 +381,30 @@ describe('tokenizer', () => {
     expect(detectDelimiter('a;b;c\n1;2;3')).toBe(';');
     expect(detectDelimiter('a\tb\n1\t2')).toBe('\t');
     expect(detectDelimiter('a,b')).toBe(',');
+  });
+});
+
+describe('REG D2 strict default and CRITICAL_CLIPPED (wave-4 fix round)', () => {
+  const drop = (set) => hourlyCsv({ mutate: (row, h) => (set.has(h) ? 'DROP' : null) });
+  it('REG D2 a single missing hour is a hard failure with a row number by default', () => {
+    const r = strictParse(drop(new Set([500])));
+    expect(r.ok).toBe(false);
+    expect(r.errors[0].code).toBe('CSV_ROW_COUNT');
+    expect(r.errors[0].row).toBeGreaterThan(0);
+  });
+  it('REG D2 leniency is opt-in and still warns', () => {
+    const r = strictParse(drop(new Set([500])), { max_gap_fraction: LENIENT_MAX_GAP_FRACTION });
+    expect(r.ok).toBe(true);
+    expect(r.warnings.map((w) => w.code)).toContain('CSV_GAPS_FILLED');
+  });
+  it('REG D2 CRITICAL_CLIPPED warning when critical exceeds site', () => {
+    const r = strictParse(hourlyCsv({ mutate: (row, h) => (h === 100 || h === 101 ? [row[0], 10, 99] : null) }));
+    expect(r.ok).toBe(true);
+    const w = r.warnings.find((x) => x.code === 'CRITICAL_CLIPPED');
+    expect(w).toMatchObject({ severity: 'warn', module: 'ingest' });
+    expect(w.message).toMatch(/2 hour/);
+  });
+  it('REG D2 no CRITICAL_CLIPPED when critical is a subset', () => {
+    expect(strictParse(hourlyCsv()).warnings.map((x) => x.code)).not.toContain('CRITICAL_CLIPPED');
   });
 });

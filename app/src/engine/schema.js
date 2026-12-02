@@ -53,6 +53,20 @@ export const DISPATCH_MODES = Object.freeze(['emergency_only', 'economic']);
 export const ISLAND_STRATEGIES = Object.freeze(['LF', 'CC']);
 export const PV_MOUNTS = Object.freeze(['roof', 'carport']);
 export const BESS_SITINGS = Object.freeze(['outdoor', 'indoor']);
+/** Grace F-06: how the load moves to the islanded source. Default 'break_before_make' (user assumption, status V). */
+export const TRANSITIONS = Object.freeze(['break_before_make', 'seamless']);
+/** Grace F-07: NFPA 110 Level 1 (life safety) or Level 2; user inputs, status V. */
+export const NFPA110_LEVELS = Object.freeze([1, 2]);
+/** Ruth F-4: owner tax status. 'tax_exempt' owners use elective pay (direct pay) instead of a tax shield. */
+export const TAX_STATUSES = Object.freeze(['taxable', 'tax_exempt']);
+/** Grace F-09: optional certification labels per equipment block. */
+export const CERTIFICATIONS_MAX = 10;
+export const CERTIFICATION_MAX_CHARS = 100;
+/** Viktor F-8: tariff array caps. */
+export const TARIFF_MONTHS_MAX = 12;
+export const TARIFF_HOURS_MAX = 24;
+/** Zed F3 / Kai: physical ceiling for one hour of PV DC energy per kWdc (kWh/kWdc). Annual sums are checked by pv.js. */
+export const PV_HOURLY_MAX_KWH_PER_KWDC = 1.3;
 
 /** PV density used for the roof limit only when validateDesign is called without Assumptions (ADR 0002 section 1.2). */
 export const PV_DENSITY_FALLBACK_KWDC_PER_M2 = 0.18;
@@ -85,6 +99,7 @@ const B = {
   'site.tariff.demand.on_peak_rate_kw': [0, 500],
   'site.tariff.export.rate_kwh': [0, 5],
   'site.tariff.escalation_pct_yr': [0, 20],
+  'site.pv.profile.dc_kwh_per_kwdc': [0, PV_HOURLY_MAX_KWH_PER_KWDC],
   // design
   'design.pv.kwdc': [0, 5000],
   'design.pv.dc_ac_ratio': [1, 2],
@@ -105,6 +120,7 @@ const B = {
   'design.genset.min_load_ratio': [0, 1],
   'design.genset.test_hours_per_yr': [0, 100],
   'design.genset.spinning_reserve_fraction': [0, 1],
+  'design.genset.nfpa110_class': [0, 720],
   'design.dispatch.export_cap_kw': [0, 100000],
   // assumptions
   'assumptions.horizon_years': [1, 40],
@@ -374,6 +390,27 @@ function series(errors, v, path, boundPath) {
   return true;
 }
 
+/** Grace F-09: optional certifications[] (array of short text labels, at most CERTIFICATIONS_MAX). */
+function certifications(errors, v, path) {
+  if (v === undefined || v === null) return true;
+  if (!Array.isArray(v)) {
+    errors.push(vErr('TYPE', path, `${path} must be an array of text labels (for example "UL 9540").`));
+    return false;
+  }
+  if (v.length > CERTIFICATIONS_MAX) {
+    errors.push(vErr('LENGTH', path, `${path} may hold at most ${CERTIFICATIONS_MAX} entries (got ${v.length}).`, { bound: { min: 0, max: CERTIFICATIONS_MAX }, value: v.length }));
+    return false;
+  }
+  for (let i = 0; i < v.length; i += 1) {
+    const c = v[i];
+    if (typeof c !== 'string' || c.trim().length < 1 || c.length > CERTIFICATION_MAX_CHARS) {
+      errors.push(vErr('TYPE', `${path}[${i}]`, `${path}[${i}] must be text of 1 to ${CERTIFICATION_MAX_CHARS} characters.`));
+      return false;
+    }
+  }
+  return true;
+}
+
 function isoDate(errors, v, path) {
   if (typeof v !== 'string') {
     errors.push(vErr('TYPE', path, `${path} must be a date "YYYY-MM-DD" or null (got ${show(v)}).`));
@@ -476,11 +513,11 @@ function validateTariffShape(errors, t, base) {
           errors.push(vErr('CONSTRAINT', pp, `${pp} is the default period and must be last, otherwise later periods can never match (first match wins).`));
         }
       } else {
-        if (!Array.isArray(p.months) || p.months.length < 1 || p.months.some((m) => !Number.isInteger(m) || m < 1 || m > 12)) {
-          errors.push(vErr('OUT_OF_RANGE', `${pp}.months`, `${pp}.months must list month numbers 1 to 12.`, { bound: { min: 1, max: 12 } }));
+        if (!Array.isArray(p.months) || p.months.length < 1 || p.months.length > TARIFF_MONTHS_MAX || p.months.some((m) => !Number.isInteger(m) || m < 1 || m > 12)) {
+          errors.push(vErr('OUT_OF_RANGE', `${pp}.months`, `${pp}.months must list 1 to ${TARIFF_MONTHS_MAX} month numbers, each 1 to 12.`, { bound: { min: 1, max: 12 } }));
         }
-        if (!Array.isArray(p.hours) || p.hours.length < 1 || p.hours.some((h) => !Number.isInteger(h) || h < 0 || h > 23)) {
-          errors.push(vErr('OUT_OF_RANGE', `${pp}.hours`, `${pp}.hours must list hour-beginning values 0 to 23.`, { bound: { min: 0, max: 23 } }));
+        if (!Array.isArray(p.hours) || p.hours.length < 1 || p.hours.length > TARIFF_HOURS_MAX || p.hours.some((h) => !Number.isInteger(h) || h < 0 || h > 23)) {
+          errors.push(vErr('OUT_OF_RANGE', `${pp}.hours`, `${pp}.hours must list 1 to ${TARIFF_HOURS_MAX} hour-beginning values, each 0 to 23.`, { bound: { min: 0, max: 23 } }));
         }
         if (p.weekdays_only !== undefined) bool(errors, p.weekdays_only, `${pp}.weekdays_only`);
       }
@@ -622,6 +659,9 @@ export function validateSite(site) {
       if (!isObj(pv.profile)) errors.push(vErr('TYPE', 'site.pv.profile', 'site.pv.profile must be null or a PvProfile object.'));
       else if (!isArr(pv.profile.dc_kwh_per_kwdc) || pv.profile.dc_kwh_per_kwdc.length !== HOURS_PER_YEAR) {
         errors.push(vErr('LENGTH', 'site.pv.profile.dc_kwh_per_kwdc', `site.pv.profile.dc_kwh_per_kwdc must have exactly ${HOURS_PER_YEAR} values.`));
+      } else {
+        // Zed F3: every hourly value finite and within 0 to 1.3 kWh/kWdc (first offending row is reported)
+        series(errors, pv.profile.dc_kwh_per_kwdc, 'site.pv.profile.dc_kwh_per_kwdc', 'site.pv.profile.dc_kwh_per_kwdc');
       }
     }
   } else if (pv !== undefined) errors.push(vErr('TYPE', 'site.pv', 'site.pv must be an object.'));
@@ -653,6 +693,7 @@ export function validateDesign(design, site, assumptions) {
     if (num(errors, pv.kwdc, 'design.pv.kwdc')) pvKw = pv.kwdc;
     oneOf(errors, pv.mount, 'design.pv.mount', PV_MOUNTS);
     for (const k of ['dc_ac_ratio', 'system_loss', 'inverter_eff']) quantity(errors, design, `design.pv.${k}`);
+    certifications(errors, pv.certifications, 'design.pv.certifications');
   } else if (pv !== undefined) errors.push(vErr('TYPE', 'design.pv', 'design.pv must be an object.'));
 
   // BESS
@@ -675,6 +716,8 @@ export function validateDesign(design, site, assumptions) {
       }
     }
     oneOf(errors, bess.siting, 'design.bess.siting', BESS_SITINGS);
+    if (bess.grid_forming !== undefined) bool(errors, bess.grid_forming, 'design.bess.grid_forming');
+    certifications(errors, bess.certifications, 'design.bess.certifications');
     for (const k of ['rte_ac', 'soc_min', 'soc_max', 'resilience_soc_floor', 'aux_fraction']) quantity(errors, design, `design.bess.${k}`);
     const smin = val(bess.soc_min);
     const smax = val(bess.soc_max);
@@ -702,6 +745,9 @@ export function validateDesign(design, site, assumptions) {
     oneOf(errors, gs.fuel, 'design.genset.fuel', FUELS);
     oneOf(errors, gs.dispatch_mode, 'design.genset.dispatch_mode', DISPATCH_MODES);
     bool(errors, gs.permit_non_emergency_tier4, 'design.genset.permit_non_emergency_tier4');
+    certifications(errors, gs.certifications, 'design.genset.certifications');
+    if (gs.nfpa110_level !== undefined && gs.nfpa110_level !== null) oneOf(errors, gs.nfpa110_level, 'design.genset.nfpa110_level', NFPA110_LEVELS);
+    if (gs.nfpa110_class !== undefined && gs.nfpa110_class !== null) num(errors, gs.nfpa110_class, 'design.genset.nfpa110_class');
     for (const k of ['f0_gal_per_h_per_kw', 'f1_gal_per_kwh', 'min_load_ratio', 'test_hours_per_yr', 'spinning_reserve_fraction']) quantity(errors, design, `design.genset.${k}`);
     if (okR) {
       if (gs.source === 'none' && gs.rated_kw > 0) errors.push(vErr('CONSTRAINT', 'design.genset.source', 'design.genset.source is "none" but rated_kw is greater than 0.'));
@@ -714,6 +760,8 @@ export function validateDesign(design, site, assumptions) {
       errors.push(vErr('CONSTRAINT', 'design.genset.source', 'design.genset.source is "existing" but the site has no existing_genset.'));
     }
   } else if (gs !== undefined) errors.push(vErr('TYPE', 'design.genset', 'design.genset must be an object.'));
+
+  if (design.transition !== undefined) oneOf(errors, design.transition, 'design.transition', TRANSITIONS);
 
   // dispatch
   const d = req(errors, design, 'dispatch', 'design.dispatch');
@@ -763,6 +811,7 @@ export function validateAssumptions(a) {
   for (const grp of ['escalation', 'degradation', 'capex', 'om', 'replacements', 'fuel', 'itc', 'macrs', 'resilience_value', 'emissions', 'pricing']) {
     if (!isObj(a[grp])) errors.push(vErr('REQUIRED', `assumptions.${grp}`, `assumptions.${grp} is required.`));
   }
+  if (a.tax_status !== undefined) oneOf(errors, a.tax_status, 'assumptions.tax_status', TAX_STATUSES);
   if (isObj(a.degradation)) bool(errors, a.degradation.enabled, 'assumptions.degradation.enabled');
   if (isObj(a.macrs)) bool(errors, a.macrs.bonus_enabled, 'assumptions.macrs.bonus_enabled');
   if (isObj(a.resilience_value)) bool(errors, a.resilience_value.enabled, 'assumptions.resilience_value.enabled');
@@ -962,16 +1011,21 @@ export function normalizeDesign(design) {
   const b = isObj(d.bess) ? d.bess : {};
   const g = isObj(d.genset) ? d.genset : {};
   const di = isObj(d.dispatch) ? d.dispatch : {};
+  const certs = (o) => (Array.isArray(o.certifications) ? { certifications: clone(o.certifications) } : {});
   return {
     schema_version: SCHEMA_VERSIONS.design,
-    pv: { ...pick(pv, ['kwdc', 'mount']), ...pickQ(pv, ['dc_ac_ratio', 'system_loss', 'inverter_eff']) },
-    bess: { ...pick(b, ['kwh_nameplate', 'kwh_usable', 'kw']), ...pickQ(b, ['rte_ac', 'soc_min', 'soc_max', 'resilience_soc_floor', 'aux_fraction']), siting: b.siting ?? null },
+    transition: d.transition === undefined || d.transition === null ? 'break_before_make' : d.transition,
+    pv: { ...pick(pv, ['kwdc', 'mount']), ...pickQ(pv, ['dc_ac_ratio', 'system_loss', 'inverter_eff']), ...certs(pv) },
+    bess: { ...pick(b, ['kwh_nameplate', 'kwh_usable', 'kw']), ...pickQ(b, ['rte_ac', 'soc_min', 'soc_max', 'resilience_soc_floor', 'aux_fraction']), siting: b.siting ?? null, grid_forming: b.grid_forming === undefined || b.grid_forming === null ? true : b.grid_forming, ...certs(b) },
     genset: {
       ...pick(g, ['source', 'rated_kw', 'tank_gal', 'fuel']),
       ...pickQ(g, ['f0_gal_per_h_per_kw', 'f1_gal_per_kwh', 'min_load_ratio']),
       dispatch_mode: g.dispatch_mode ?? null,
       permit_non_emergency_tier4: g.permit_non_emergency_tier4 === undefined ? false : g.permit_non_emergency_tier4,
+      nfpa110_level: g.nfpa110_level ?? null,
+      nfpa110_class: g.nfpa110_class ?? null,
       ...pickQ(g, ['test_hours_per_yr', 'spinning_reserve_fraction']),
+      ...certs(g),
     },
     dispatch: { islanded_strategy: di.islanded_strategy ?? null, peak_shaving: di.peak_shaving ?? null, allow_export: di.allow_export ?? null, export_cap_kw: di.export_cap_kw ?? null },
   };
@@ -991,6 +1045,7 @@ export function normalizeAssumptions(a) {
   return {
     schema_version: SCHEMA_VERSIONS.assumptions,
     ...pickQ(x, ['horizon_years', 'discount_rate', 'tax_rate']),
+    tax_status: x.tax_status ?? 'taxable',
     escalation: pickQ(g('escalation'), ['electricity', 'om', 'fuel']),
     degradation: { enabled: g('degradation').enabled === undefined ? true : g('degradation').enabled, ...pickQ(g('degradation'), ['pv_per_yr', 'bess_calendar_per_yr', 'bess_cycle_per_fec', 'bess_replace_soh']) },
     ...pickQ(x, ['pv_density_kwdc_per_m2']),

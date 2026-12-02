@@ -10,7 +10,7 @@
 //   * Leap-year Feb 29 is dropped with a warning; weekdays after Feb 28 are then shifted by one day against the real calendar.
 //   * DST (only when the header is not timestamp_lst): a 02:00 to 03:00 spring-forward gap and a repeated hour in autumn
 //     are recognised and converted to local standard time. Anywhere else a gap or duplicate is a data problem.
-//   * Missing hours: at most max_gap_fraction (2 %) of the year and runs of at most max_gap_hours (6 h) are filled by linear
+//   * Missing hours: STRICT by default (max_gap_fraction 0: any gap fails, D2). Opt in to leniency with max_gap_fraction 0.02: at most that share of the year and runs of at most max_gap_hours (6 h) are filled by linear
 //     interpolation with a warning. More is a hard failure (CSV_GAP / CSV_ROW_COUNT). Missing VALUES in a present row are
 //     always hard failures (CSV_NON_NUMERIC). NaN, negative and non-numeric cells are hard failures, never coerced.
 //   * Bounds (REQ-SEC-03): 10 MB file, 35,136 data rows (366 days of 15-min data), 0 <= kW <= 100,000.
@@ -25,7 +25,8 @@ import { detectDelimiter, tokenize, utf8Length, neutralizeFormula, FORMULA_TRIGG
 export { neutralizeFormula } from './csv.js';
 
 export const CSV_MAX_ROWS = 366 * 96; // 35,136 data rows: a leap year of 15-minute data
-export const DEFAULT_MAX_GAP_FRACTION = 0.02; // skill: reject > 2 % missing
+export const DEFAULT_MAX_GAP_FRACTION = 0; // D2: STRICT by default (REQ-DAT-02): any missing hour is a hard failure with a row number
+export const LENIENT_MAX_GAP_FRACTION = 0.02; // opt-in (max_gap_fraction: LENIENT_MAX_GAP_FRACTION): up to 2 % filled by interpolation, warned
 export const DEFAULT_MAX_GAP_HOURS = 6; // longest run of missing hours that may be interpolated (assumption, documented)
 const SUPPORTED_INTERVALS = [15, 30, 60];
 const MODULE = 'ingest';
@@ -375,6 +376,18 @@ export function parseIntervalCsv(text, opts = {}) {
     const r0 = nearestRow(firstMissing);
     warnings.push(warn('CSV_GAPS_FILLED', MODULE,
       `${filled} missing hour(s) in ${runs.length} run(s) (first at hour index ${firstMissing}, near data row ${r0}) were filled by linear interpolation (edges hold the nearest value). This is below the ${pct1(max_gap_fraction)} % limit; review the source data.`));
+  }
+
+  if (critKw) {
+    let clipped = 0;
+    let firstH = -1;
+    for (let h = 0; h < HOURS_PER_YEAR; h += 1) {
+      if (critKw[h] > siteKw[h]) { clipped += 1; if (firstH < 0) firstH = h; }
+    }
+    if (clipped > 0) {
+      warnings.push(warn('CRITICAL_CLIPPED', MODULE,
+        `Critical load exceeds the site load in ${clipped} hour(s) (first at hour index ${firstH}); it will be clipped to the site load downstream. Check that the critical column is a subset of the site load.`, { result_key: 'annual.critical_kwh' }));
+    }
   }
 
   if (timeBasis === 'local') {

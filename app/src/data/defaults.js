@@ -51,7 +51,7 @@ const TABLE = [
   ['assumptions.capex.genset_usd_per_kw', 'Diesel genset installed cost incl. ATS', 700, 'USD/kW', 'user', 'docs/07 §7.1: $700/kW (status M, no S-ID), range 450 to 1,100. Applies to source "new" only.'],
   ['assumptions.capex.controls_fraction', 'Microgrid controller, switchgear and engineering (share of DER capex)', 0.15, 'fraction', 'S50', 'docs/07 §7.1: 10 to 20 % of DER capex (Phase I Microgrid Cost Study, status M).'],
   ['assumptions.capex.controls_min_usd', 'Controls minimum for an islanding microgrid', 150000, 'USD', 'S50', 'docs/07 §7.1: $150k minimum for a true islanding microgrid (status M).'],
-  ['assumptions.capex.bess_fire_fraction', 'BESS fire protection (share of BESS capex, indoor siting)', 0.05, 'fraction', 'S08', 'docs/07 §7.1: 3 to 8 % of BESS capex; the percentage is status V (NFPA 855-2026 drives the requirement, not the number).'],
+  ['assumptions.capex.bess_fire_fraction', 'BESS fire protection (share of BESS capex, indoor siting)', 0.05, 'fraction', 'user', 'docs/07 §7.1: 3 to 8 % of BESS capex. The percentage is a user assumption, status V: S08 (NFPA 855) supports the REQUIREMENT for fire protection, not the number. Replace with a vendor or fire-protection-engineer quote.'],
   ['assumptions.om.pv_usd_per_kwdc_yr', 'PV O&M', 18, 'USD/kWdc-yr', 'user', 'docs/07 §7.2: $18/kWdc-yr (status M, no S-ID).'],
   ['assumptions.om.bess_fraction_capex_yr', 'BESS O&M (share of BESS capex per year)', 0.025, 'fraction-of-capex/yr', 'user', 'docs/07 §7.2: 2.5 % of capex/yr (status M, no S-ID).'],
   ['assumptions.om.genset_usd_per_kw_yr', 'Genset fixed O&M', 15, 'USD/kW-yr', 'user', 'docs/07 §7.2: $15/kW-yr (status M, no S-ID).'],
@@ -104,21 +104,37 @@ export const DEFAULT_LABELS = deepFreeze(Object.fromEntries(list.map((e) => [e.k
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
 
+/**
+ * Optional (non-Quantity) design and assumption choices, each with a default and a source (Grace F-04/06/07, Ruth F-4).
+ * They are plain fields rather than Quantities (no unit applies), so Result.provenance order is unchanged.
+ * status: V = unverified user assumption; the qualified reviewer is named in the note.
+ */
+export const OPTION_DEFAULTS = deepFreeze({
+  'design.bess.grid_forming': { value: true, source: 'user', status: 'V', note: 'Assumes the battery inverter is grid-forming (can start and hold an island). Set false for a grid-following inverter; PV-only or grid-following BESS cannot run during an outage (Grace F-04). Confirm with the inverter vendor.' },
+  'design.transition': { value: 'break_before_make', source: 'user', status: 'V', note: 'Assumes a short outage on transfer (break-before-make). "seamless" needs a vendor-confirmed fast transfer; do not assume it. Confirm with the controls vendor (Grace F-06).' },
+  'design.genset.nfpa110_level': { value: null, source: 'user', status: 'V', note: 'NFPA 110 Level 1 or 2 is a user input (null = not stated). Confirm with the AHJ and a licensed engineer (Grace F-07).' },
+  'design.genset.nfpa110_class': { value: null, source: 'user', status: 'V', note: 'NFPA 110 Class = required run hours at rated load (for example 72). User input (null = not stated); the tank-hours check is a warning only, not code sign-off (Grace F-07).' },
+  'assumptions.tax_status': { value: 'taxable', source: 'user', status: 'V', note: 'Owner tax status. "tax_exempt" owners (schools, clinics, municipalities) would use elective pay (direct pay) instead of a tax shield; the three sample sites are tax_exempt. Not tax advice; confirm with a qualified tax advisor (Ruth F-4).' },
+});
+
 /** Deep copy of the default Design: sizes 0, genset source 'none'. Valid against validateDesign. */
 export function makeDefaultDesign() {
   const d = DEFAULTS.design;
   return copy({
     schema_version: SCHEMA_VERSIONS.design,
+    transition: OPTION_DEFAULTS['design.transition'].value,
     pv: { kwdc: 0, mount: 'roof', dc_ac_ratio: d.pv.dc_ac_ratio, system_loss: d.pv.system_loss, inverter_eff: d.pv.inverter_eff },
     bess: {
       kwh_nameplate: 0, kwh_usable: 0, kw: 0,
       rte_ac: d.bess.rte_ac, soc_min: d.bess.soc_min, soc_max: d.bess.soc_max,
       resilience_soc_floor: d.bess.resilience_soc_floor, aux_fraction: d.bess.aux_fraction, siting: 'outdoor',
+      grid_forming: OPTION_DEFAULTS['design.bess.grid_forming'].value,
     },
     genset: {
       source: 'none', rated_kw: 0, tank_gal: 0, fuel: 'diesel',
       f0_gal_per_h_per_kw: d.genset.f0_gal_per_h_per_kw, f1_gal_per_kwh: d.genset.f1_gal_per_kwh, min_load_ratio: d.genset.min_load_ratio,
       dispatch_mode: 'emergency_only', permit_non_emergency_tier4: false,
+      nfpa110_level: null, nfpa110_class: null,
       test_hours_per_yr: d.genset.test_hours_per_yr, spinning_reserve_fraction: d.genset.spinning_reserve_fraction,
     },
     dispatch: { islanded_strategy: 'LF', peak_shaving: true, allow_export: true, export_cap_kw: null },
@@ -133,6 +149,7 @@ export function makeDefaultAssumptions() {
     horizon_years: a.horizon_years,
     discount_rate: a.discount_rate,
     tax_rate: a.tax_rate,
+    tax_status: OPTION_DEFAULTS['assumptions.tax_status'].value,
     escalation: { electricity: a.escalation.electricity, om: a.escalation.om, fuel: a.escalation.fuel },
     degradation: {
       enabled: true,
