@@ -1,0 +1,39 @@
+# Original Step 12 vs. this project's deeper version
+
+This file keeps two things apart:
+
+- **ORIGINAL**: what the course's Step 12 asks for, word for word. This is the minimum, and every line of it is met. The "Where it's met" column points to the proof.
+- **DEEPER**: what this project added because the owner asked for "a topic that would dive and delve the deepest … not the bare minimum". These additions sit **on top of** the original; none of them replaces an original requirement.
+
+Prompts in [`step-12-prompts.md`](step-12-prompts.md) and [`all-step-prompts.md`](all-step-prompts.md) mark which sentences are carried over from the course (**[course]**) and which were added (**[deeper]**).
+
+## 1. Line-by-line
+
+| # | ORIGINAL (course Step 12, verbatim) | Where it's met in this repo | DEEPER (added on top) |
+|---|---|---|---|
+| 1 | "Start fresh with something you are actually working on … your agents … build the software." | A new repo, `MicrogridTeam`. The agents built `app/`: 12 builders wrote the code and reviewers checked it, as the commit history shows. | The topic is microgrid planning: power systems, batteries, generators, tax law, fire and electrical codes, emissions. That's far deeper than the course's booking, CRM and FAQ ideas. |
+| 2 | "Repeat steps 1 to 3 with a brand-new repository (for example MyAppTeam)." | Public repo https://github.com/powermath801722/MicrogridTeam. The name follows the course's "MyAppTeam" pattern on purpose. | — |
+| 3 | "In step 3, research your real problem …" | `docs/01`–`10` and `docs/README.md` | 10 topic files; 59 sources each graded H/M/V; trade-off matrices; conflict precedence; a top-12 failure-mode list; current law (OBBBA, IRS Notice 2025-42) and current codes (NFPA 855-2026, NEC 2026). |
+| 4 | "… and attach your own documents: notes, spreadsheets, screenshots of the process you do by hand today." | `docs/artifacts/manual-process-today.md` describes the spreadsheet workflow done by hand today. | The owner has no private documents, so **real public documents** stand in: NREL ComStock 2018 interval data for a Tampa outpatient clinic and Tampa Electric's January 2026 GSD tariff (`docs/artifacts/real/`, [S57–S59]). The invented "Bayview" files are kept only as labelled test fixtures. |
+| 5 | "Pick one of these and actually build it" (5 ideas) | Ideas **2** (spreadsheet → form, dashboard, charts), **3** (branded proposal + PDF with pricing rules) and **4** (cited knowledge chatbot) are all built. | Plus an hour-by-hour engineering engine that none of the 5 ideas includes: 8,760-hour dispatch, outage survival from every start hour, battery wear, generator fuel, sizing search, tax-credit date gates. |
+| 6 | Software-team prompt: "give me the list of agents a professional software team would need … (product manager, UX designer, software architect, front-end developer, back-end developer, QA tester, security reviewer, DevOps)" | Every role in that list exists: `product-manager`, `ux-designer`, `systems-architect`, `frontend-engineer`, `backend-citation-engineer`, `qa-test-engineer`, `security-privacy-engineer`, `devops-release-engineer` (`docs/team-roster.md`). | 15 more roles that come from the topic: 4 energy modelers, finance, tariff and incentives, data and schema, charts, proposal export, copywriter, CI gatekeeper, codes reviewer, 2 red-team auditors, evidence librarian. |
+| 7 | "Include an orchestrator agent that runs the team and a meta agent that can add new agents." | `orchestrator` (Maya), `meta-agent` (Theo) | The orchestrator resolves conflicts by an explicit precedence: life safety → engineering math → tax accuracy → security → usability → schedule. It has a DISPATCH-REQUIRED fallback for cloud sessions. |
+| 8 | "For each agent, define its skills (skills can be shared), give it a knowledge folder, pick the right model, and give it a personality." | 29 skills (shared), `knowledge/<agent>/` ×25, `docs/agent-brains.md` (model + persona for each) | Everything is generated from one spec (`scripts/team/spec.py`) and checked by a validator. Each knowledge folder has a README of accepted document types. Agents read their knowledge folder first. Reviewers are read-only. |
+| 9 | "Read the official docs first (sub-agents, skills), build every agent in .claude/agents/ and every skill in .claude/skills/, add a CLAUDE.md that explains the team, and push everything to main." | `.claude/agents/` (25), `.claude/skills/` (29), `CLAUDE.md`, all on `main` | `claude plugin validate` passes, and a live headless start-up loads 25/25 agents and 29/29 skills. |
+| 10 | Build prompt: "The product manager writes the requirements first" | `app/docs/requirements.md` (wave 1) | 58 requirements, each with Given/When/Then acceptance criteria, plus 12 negative requirements, decisions D1–D4 and open human decisions H-1..H-6. |
+| 11 | "the architect picks a simple stack that deploys on Netlify" | `app/docs/adr/0001-stack.md` (wave 2) | 4 ADRs, including exact interface contracts (0002) and the fix-round contract changes (0004). |
+| 12 | "the developers build it" | Wave 3: 12 builders on separate files | — |
+| 13 | "the QA tester tests every feature" | `app/tests/`, `app/docs/test-plan.md` (every REQ → test) | About 1,100 tests: worked examples checked by hand, property tests, cross-checks against published values, a browser smoke test at 360 px, and a PDF print check. |
+| 14 | "the security reviewer checks that no API keys or private data are exposed" | `app/docs/security.md`, `app/tests/security.test.mjs`, `npm run check` (secret scan) | A CSP verified in Chromium; a red-team attacker probing prompt injection and faked citations; a red-team auditor recomputing every headline number; a codes reviewer. |
+| 15 | "Run the experts in parallel … and only wait when one expert needs another's output." | 5 dependency waves with up to 13 agents at once (`app/docs/v1-build-report.md`) | A fix round with 12 owners in parallel; every fixed defect got a regression test. |
+| 16 | "Add a Resources page … (the official documentation for each library, the GitHub repository and the step-by-step guide) and link to it from the app's header or footer." | `/resources`, linked in the header and footer; a test checks every `package.json` dependency is listed | It also lists every data source and standard the engine relies on (with S## ids and H/M/V status). |
+| 17 | "Add a netlify.toml and a README with deploy steps" | `netlify.toml`, `app/README.md` ("Deploy to Netlify") | Security headers in `netlify.toml`; GitHub Actions CI; secret and header check scripts. |
+| 18 | "push everything to main and tell me what was built and what is left for version 2" | All on `main`; `app/docs/v1-build-report.md` | The report includes a conflict log, human decisions and process notes. |
+| 19 | "After version 1 is live … send it back: '@agent-orchestrator Here is my feedback on version 1 …'" | ⏳ After the human deploy (`HANDOFF.md` §2) | The v2 prompt adds parallel fixes, regression tests and red-team re-review (`step-12-prompts.md` §12D). |
+| 20 | "submit your Netlify link and GitHub repository link" | GitHub: ✅ public. Netlify: ⏳ waiting for the human deploy | — |
+
+## 2. What is *not* blurred
+
+- **The minimum is never replaced by an addition.** For example, the course's roles (row 6) all exist under their own names; the extra roles are additions, not substitutes.
+- **Course wording that's reused is marked.** The Step 12C and 12D prompts deliberately reuse course sentences and extend them. In `step-12-prompts.md` those sentences are tagged **[course]**.
+- **Synthetic content is labelled synthetic wherever it appears.** The invented Bayview sample (a fixture) and the bundled PV profiles (a fallback model, not PVWatts) are both labelled. The real public data is labelled with its source.
