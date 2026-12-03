@@ -32,6 +32,7 @@ Who it is for: (1) a facilities/energy manager at a critical facility (clinic, s
 | SEC | (h) Security and privacy | REQ-SEC-01 to REQ-SEC-06 (6) |
 | BLD | (i) Build and test | REQ-BLD-01 to REQ-BLD-04 (4) |
 | NEG | Negative requirements (top 12 failure modes) | REQ-NEG-01 to REQ-NEG-12 (12) |
+| V2 | v2 (v1-feedback), section 9 | REQ-V2-01 to REQ-V2-15 (15) |
 
 ### (a) Engine
 
@@ -77,11 +78,11 @@ A Netlify Function may fetch hourly PV from PVWatts V8 using NREL_API_KEY. It is
 
 **Priority:** must · **Version:** v1 · **Owner:** load-resilience-analyst · **Module:** `src/engine/load.js` · **Source:** [S19 H], [S24 H]; docs/03 §3.1–3.2, 3.6
 
-The load is an 8,760-h kW series with a data tier (L1 utility interval; L2 submetered; L3 monthly bills; L4 building type only). v1 accepts L1/L2 CSV and synthetic samples; every result and the proposal display the tier. Critical load is set as a % of load, a flat kW, or a separate critical column/CSV, and is required in resilience mode. In islanded hours only the critical load is served.
+The load is an 8,760-h kW series with a data tier (L1 utility interval; L2 submetered; L3 monthly bills; L4 building type only). ~~v1 accepts L1/L2 CSV and synthetic samples~~ **[Superseded in v2 by REQ-V2-13 and REQ-V2-09: v2 accepts L1, L2, `modelled` and `synthetic`; L3/L4 remain rejected (REQ-NEG-02).]** Original v1 text kept for the record; every result and the proposal display the tier. Critical load is set as a % of load, a flat kW, or a separate critical column/CSV, and is required in resilience mode. In islanded hours only the critical load is served.
 
 **Acceptance criteria**
 
-1. Given a result, then tier is displayed on the dashboard and the proposal; tier L3/L4 or 'synthetic sample' also shows a 'screening estimate' banner.
+1. ~~Given a result, then tier is displayed on the dashboard and the proposal; tier L3/L4 or 'synthetic sample' also shows a 'screening estimate' banner.~~ **[Superseded in v2 (REQ-V2-13): the tier set is L1, L2, `modelled` (screening) and `synthetic` (screening); tier is displayed on the dashboard and the proposal, and the 'screening estimate' banner shows for `modelled` and `synthetic`. In the proposal the message appears once on the cover and once in Assumptions (REQ-V2-07).]**
 2. Given resilience mode with no critical load defined, when the study is run, then it is blocked with an explicit error (no silent full-load fallback).
 3. Given critical_kw > site_kw in any hour, then validation warns and clips critical to site load.
 4. Given an outage run, then unserved critical energy is reported in kWh and in hours.
@@ -242,12 +243,12 @@ If the Site has an existing genset (site.existing_genset), the sizing search and
 
 **Priority:** must · **Version:** v1 · **Owner:** load-resilience-analyst, dispatch-optimization-engineer, proposal-copywriter, charts-dashboard-engineer · **Module:** `src/engine/outage.js, src/engine/index.js, src/proposal/copy.js` · **Source:** [S36 H], [S37 H]; docs/03 §3.5; Ruth F-2
 
-The Result carries outage.fraction_survived_without_genset (the same outage simulation re-run with the genset null) and outage.genset_dependent (true when the resilience goal passes only with the genset). Whenever genset_dependent is true, the dashboard and proposal state the survival figure and the N-1 figure side by side, and that a genset failure to start or run is not modelled (single point of failure).
+The Result carries outage.fraction_survived_without_genset (the same outage simulation re-run with the genset null) and outage.genset_dependent (true when the resilience goal passes only with the genset). ~~Whenever genset_dependent is true, the dashboard and proposal state~~ **[Superseded in v2 by REQ-V2-06: shown whenever a generator exists.]** Original v1 text: whenever genset_dependent is true, the dashboard and proposal state the survival figure and the N-1 figure side by side, and that a genset failure to start or run is not modelled (single point of failure).
 
 **Acceptance criteria**
 
 1. Given a design that passes its goal only with the genset, then genset_dependent = true and fraction_survived_without_genset < the goal fraction.
-2. Given a design that passes without the genset, then genset_dependent = false and the N-1 sentence is absent.
+2. ~~Given a design that passes without the genset, then genset_dependent = false and the N-1 sentence is absent.~~ **[Superseded in v2 (REQ-V2-06, owner decision 2026-12-03): given a design that passes without the genset, genset_dependent = false and the N-1 figure is still shown whenever a generator exists; only the 'single point of failure' wording is tied to genset_dependent = true.]**
 3. Given genset_dependent = true, then the proposal sentence cites outage.fraction_survived_without_genset and its number equals the Result field (copy.js unit test).
 4. Given no genset in the design, then outage.fraction_survived_without_genset is `null` (not applicable) and genset_dependent = false.
 
@@ -986,3 +987,97 @@ H = primary and checked; M = secondary or recalled; V = unverified. Statuses are
 - Netlify headers and redirects documentation, https://docs.netlify.com/ (covered generally by [S45 H]; the headers page should be cited separately).
 - MDN, Content-Security-Policy reference, https://developer.mozilla.org/docs/Web/HTTP/CSP (status M; for REQ-SEC-02).
 - Course guide and repo links (REQ-RES-01) are user-supplied: `user`.
+
+## 9. v2 (v1-feedback)
+
+**Input:** `app/docs/v1-feedback.md` (15 items, owner review of the live Tampa real-data sample, 2026-12-02). **Version:** v2. Every REQ below has a regression test requirement (feedback-round rule). **Owner decisions (2026-12-03):** (O1) new load tier `modelled` (screening), Tampa sample marked modelled; (O2) N-1 shown whenever a generator exists (supersedes REQ-ENG-17 AC2); (O3) `bess_fire_fraction_outdoor` 0.03 is an optional assumption, default `user`/V; (O4) the screening message is shown once (cover + Assumptions); (O5) "Prepared for" shows "Not specified" by default. Statements about incentives, codes and safety stay screening text, not legal, tax or engineering sign-off (tax adviser, PE, AHJ).
+
+| REQ | Feedback item | Priority | Owner (agent) |
+|---|---|---|---|
+| REQ-V2-01 | #1 | must | proposal-copywriter |
+| REQ-V2-02 | #2 | must | codes-standards-reviewer, proposal-copywriter |
+| REQ-V2-03 | #3 | must | data-schema-engineer, proposal-copywriter |
+| REQ-V2-04 | #4 | must | proposal-copywriter, proposal-export-engineer |
+| REQ-V2-05 | #5 | must | proposal-copywriter |
+| REQ-V2-06 | #6 | must | proposal-copywriter, load-resilience-analyst |
+| REQ-V2-07 | #7 | should | proposal-export-engineer, proposal-copywriter |
+| REQ-V2-08 | #8 | should | proposal-export-engineer |
+| REQ-V2-09 | #9 | must | proposal-copywriter, data-schema-engineer |
+| REQ-V2-10 | #10 | must | proposal-copywriter, proposal-export-engineer |
+| REQ-V2-11 | #11 | should | frontend-engineer |
+| REQ-V2-12 | #12 | must | proposal-export-engineer, backend-citation-engineer |
+| REQ-V2-13 | #13 | must | load-resilience-analyst, data-schema-engineer, frontend-engineer |
+| REQ-V2-14 | #14 | must | proposal-export-engineer, proposal-copywriter |
+| REQ-V2-15 | #15 | should | frontend-engineer |
+
+#### REQ-V2-01: One solar-deadline statement
+**Trace:** v1-feedback #1; regression of Ruth F-3; [S26 H] (ITC dates, see docs/07).
+Given begin_construction later than July 4, 2026 and solar PV in the design, When the proposal is generated, Then the Incentives paragraph and the solar claim caveat both state the December 31, 2027 placed-in-service deadline from one shared string. Given the same input, Then the sentence "No solar deadline banner applies" never appears. The text asks the reader to confirm with a qualified tax advisor.
+
+#### REQ-V2-02: Codes list matches the engine
+**Trace:** v1-feedback #2 (a, b, c); REQ-ENG-16 (D1); Henrik F-07; Ben F-02; [S08 H], [S35 H], [S51 M].
+Given the proposal codes list, When rendered, Then (a) the NEC emergency / NFPA 110 item does not say the study may recommend removing an existing generator (sizing always keeps it; removal needs PE and AHJ); (b) the NFPA 110 item says the tank run time is checked against a Class when one is entered, and that the study does not assign a Level or Class; (c) the NFPA 855 item says the cost line covers indoor and outdoor siting. `app/docs/codes-checklist.md` carries the same wording. NFPA edition status stays V; the reviewer is the PE and AHJ.
+
+#### REQ-V2-03: Both fire-protection fractions are listed
+**Trace:** v1-feedback #3; owner decision O3; [S08 H] supports the requirement, not the number.
+Given the assumptions table, When rendered, Then it lists "BESS fire protection, indoor siting" 0.05 and "BESS fire protection, outdoor siting" 0.03, each with source `user` and status V. Given an assumptions file without `bess_fire_fraction_outdoor`, When validated and normalised, Then it passes and the 0.03 default is filled (optional assumption, back-compatible); when present, it is range-checked 0 to 0.5.
+
+#### REQ-V2-04: Cost basis versus proposed price
+**Trace:** v1-feedback #4.
+Given the executive summary and the price table, When rendered, Then the first figure is labelled "Engine cost basis (used for NPV)", the table total is the proposed price (cost basis plus markup), and a note states that NPV is calculated from the cost basis, not from the proposed price. Both numbers equal their Result fields.
+
+#### REQ-V2-05: Outage cap wording
+**Trace:** v1-feedback #5.
+Given outage.worst_survived_h equal to the 336 h maximum, When rendered, Then the text reads "at least 336 hours (the longest outage simulated)". Given a value below the cap, Then the plain duration is shown.
+
+#### REQ-V2-06: N-1 whenever a generator exists (supersedes REQ-ENG-17 AC2)
+**Trace:** v1-feedback #6; owner decision O2; [S36 H], [S37 H].
+Given a design with a generator and outage.fraction_survived_without_genset a number, When the proposal is generated, Then the N-1 figure is shown beside the survival figure whether or not genset_dependent is true, labelled a single-failure check, and equal to the Result field. Given genset_dependent = true, Then the wording adds "a single point of failure". Given no generator, Then the field is `null` and no N-1 sentence appears. Genset fail-to-start is still not modelled.
+
+#### REQ-V2-07: Screening message shown once
+**Trace:** v1-feedback #7; owner decision O4.
+Given a screening result (tier `modelled`, `synthetic`, or result.site.synthetic), When the proposal is rendered, Then the screening sentence appears exactly once on the cover (one banner, not two) and once in Assumptions, and nowhere in the executive summary, site, resilience or economics sections.
+
+#### REQ-V2-08: Resilience caveat shown once
+**Trace:** v1-feedback #8.
+Given the resilience section, When rendered, Then the resilience caveat appears once as a section caveat and is not repeated under each bullet.
+
+#### REQ-V2-09: Data tier shown once, honest label
+**Trace:** v1-feedback #9; owner decision O1.
+Given any claim in the proposal, When rendered, Then no per-claim "[synthetic]" or tier tag is appended. The data tier is stated once with a label and note, and the Tampa real-data sample reads "modelled (public NREL data)" with the note that it is not the facility's own meter data. The tariff is described as a real Tampa Electric rate [S58 H], not synthetic.
+
+#### REQ-V2-10: Engineering studies listed once
+**Trace:** v1-feedback #10; [S45 H] where applicable, docs/08.
+Given the proposal, When rendered, Then the full list (protection coordination, arc-flash, short-circuit, stability, interconnection impact, structural) appears once, in the studies section, and the bare sentence "Engineering studies still required." is not the whole body of any section.
+
+#### REQ-V2-11: Prepared for defaults to "Not specified"
+**Trace:** v1-feedback #11; owner decision O5.
+Given no client name entered, When the proposal is rendered, Then "Prepared for" shows "Not specified" and does not use the site name. Given a client name, Then it is shown.
+
+#### REQ-V2-12: Assumptions table precision and status
+**Trace:** v1-feedback #12.
+Given the assumptions table, When rendered, Then the battery cycle fade shows 0.000035 (full precision, no 3-significant-figure rounding), and every cited S-id shows its H/M/V status from a lookup that covers every source a default can cite (S35 H and S18 M included); "not shown" never appears for a known S-id. `user` and `quote` show as themselves.
+
+#### REQ-V2-13: Modelled load tier (supersedes the L1/L2/synthetic set in REQ-ENG-04)
+**Trace:** v1-feedback #13; owner decision O1; [S57 H] (NREL ComStock).
+Given the Study upload, When a CSV is chosen, Then the tier selector offers L1, L2 and "Modelled data (for example ComStock or other simulation)". Given tier `modelled`, Then schema validation accepts it, the engine flags screening = true with label "Modelled load from public or simulated data, not metered at this site (screening estimate)", the statistics equal those of the same series labelled L1, the banner shows "Modelled", and the Tampa real-data sample carries tier `modelled`. L3 and L4 stay rejected (REQ-NEG-02).
+
+#### REQ-V2-14: Emissions table matches its title
+**Trace:** v1-feedback #14; [S32 H], docs/09.
+Given the emissions "by method" table, When rendered, Then it has a location-based row (before, after), an estimated avoided (eGRID non-baseload) row, and an on-site generator combustion change row. Given avoided emissions unavailable, Then the row shows "not available" and no net reduction is claimed. The average grid factor is never substituted for avoided.
+
+#### REQ-V2-15: Privacy note once on Resources
+**Trace:** v1-feedback #15.
+Given the Resources page, When rendered, Then the privacy paragraph appears exactly once.
+
+### v2 traceability (tests are the ones touched in the working diff; QA owns the final status and `test-plan.md`)
+
+| REQ | Test files in the diff | Status |
+|---|---|---|
+| REQ-V2-01, 04, 05, 06, 07, 08, 09, 10, 14 | `src/content/copy.test.js`, `src/proposal/Proposal.test.jsx` | to be confirmed by QA |
+| REQ-V2-02 | `src/content/codes.test.js` | to be confirmed by QA |
+| REQ-V2-03 | `src/data/sample-site/sample-site.test.js`, defaults and schema tests (none named in the diff: possible GAP for the back-compat AC) | to be confirmed by QA |
+| REQ-V2-11 | `src/proposal/Proposal.test.jsx` | to be confirmed by QA |
+| REQ-V2-12 | `src/proposal/format.test.js`, `src/proposal/Proposal.test.jsx`, `src/data/resources.test.js` | to be confirmed by QA |
+| REQ-V2-13 | `src/engine/load.test.js`, `src/pages/Study.test.jsx`, `src/pages/studyModel.test.js`, `src/data/sample-site/sample-site.test.js` | to be confirmed by QA |
+| REQ-V2-15 | `src/pages/Resources.test.jsx` | to be confirmed by QA |

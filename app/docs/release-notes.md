@@ -57,5 +57,34 @@ Owner: `product-manager`. Written from passing test evidence. Agents never deplo
 
 **Open QA items (low):** D-11 test timeouts in `vitest.config.js` (frontend-engineer / architect); unused `parseLoadCsv` in `src/engine/load.js` (load-resilience-analyst).
 
+## v2.0.0: What changed from v1 to v2
+
+Source: `v1-feedback.md` (15 items, owner review of the live Tampa real-data sample). Requirements: `requirements.md` section 9 (REQ-V2-01 to REQ-V2-15). Written from the working diff; test counts for v2 are not recorded here until QA and the release gate run `npm test` and `npm run build`.
+
+1. Solar deadline: Incentives paragraph and solar caveat now give the same binding December 31, 2027 statement (REQ-V2-01).
+2. Codes list: matches the engine (generator never removed, NFPA 110 Class check, outdoor and indoor fire-protection cost line) (REQ-V2-02).
+3. Assumptions: indoor 0.05 and outdoor 0.03 fire fractions both listed; outdoor is optional, default `user`/V (REQ-V2-03).
+4. Costs: "Engine cost basis (used for NPV)" versus proposed price, with a note (REQ-V2-04).
+5. Outage cap: "at least 336 hours (the longest outage simulated)" at the cap (REQ-V2-05).
+6. N-1 survival: shown whenever a generator exists; supersedes REQ-ENG-17 AC2 (REQ-V2-06).
+7. Screening message: once on the cover and once in Assumptions (REQ-V2-07).
+8. Resilience caveat: once per section (REQ-V2-08).
+9. Data tier: shown once; per-claim "[synthetic]" tag removed; Tampa sample is "modelled (public NREL data)" (REQ-V2-09).
+10. Engineering studies: full six-item list once instead of a bare sentence (REQ-V2-10).
+11. "Prepared for": "Not specified" unless a client is entered (REQ-V2-11).
+12. Assumptions table: full precision (0.000035) and H/M/V status for every cited source (REQ-V2-12).
+13. CSV upload: new `modelled` load tier (screening); supersedes the L1/L2/synthetic set in REQ-ENG-04 (REQ-V2-13).
+14. Emissions: location-based, avoided (non-baseload) and on-site change rows (REQ-V2-14).
+15. Resources: privacy paragraph appears once (REQ-V2-15).
+
+**Known limits / still open**
+- Spinning reserve is not modelled (V2-15 backlog, unchanged).
+- Live Q&A (Anthropic) and live PVWatts were not exercised in the v1 review or this round; smoke-test after deploy.
+- V-status items still open: the user/V defaults, including both BESS fire fractions (0.05 indoor, 0.03 outdoor; S08 supports the requirement, not the number), and the critical-load split for the Tampa sample (user/V). S51 (NFPA 110 edition) is M and not confirmed; S57 and S58 are H per docs/sources.md, but the storm-surcharge exclusion in the Tampa tariff needs re-checking. Confirm with a vendor, fire-protection engineer or tax adviser.
+- A `modelled` tier is a screening estimate: obtain utility interval data before relying on peak, savings or resilience figures.
+- Genset fail-to-start is still not modelled; N-1 is a single-failure check only.
+- Incentive, code and safety text is not legal, tax or engineering sign-off (tax adviser, PE, AHJ).
+- Tests for the back-compat path of the optional outdoor fire fraction were not identified in the diff (possible GAP, QA).
+
 ## v2 (backlog)
 See section 5 of `requirements.md`.

@@ -316,5 +316,8 @@ export function buildInputs(form, base, csv) {
 
 /** Tier shown by the banner for the current form. */
 export function tierOf(form, base) {
-  return form.loadSource === 'csv' ? form.csvTier : base.site.load.tier;
+  if (form.loadSource === 'csv') return form.csvTier;
+  // The Tampa real-data sample is NREL ComStock simulation output, not meter data: tier 'modelled'.
+  if (base.site.id === 'tampa-outpatient-real') return 'modelled';
+  return base.site.load.tier;
 }

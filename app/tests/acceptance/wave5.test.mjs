@@ -75,14 +75,15 @@ describe('REQ-ENG-17 / D4: N-1 survival disclosure', () => {
     expect(r.outage.fraction_survived_without_genset).toBeCloseTo(12 / 365, 3); // golden: 0.03288 (pinned in the Result hash)
     expect(codes(r)).toContain('GENSET_SINGLE_POINT_OF_FAILURE');
   });
-  it('AC2: a design that passes without the genset is not genset-dependent and the N-1 sentence is absent', () => {
+  it('AC2 (amended by v1-feedback #6): a design that passes without the genset is not genset-dependent, has no single-point-of-failure warning or wording, and still shows the N-1 figure because a generator exists', () => {
     const s = load('bayview-clinic', (x) => { x.site.resilience_goal.min_fraction_survived = 0.03; }); // N-1 of 0.0329 satisfies a 3 % goal
     const r = runAnalysis(s.site, s.design, s.assumptions, opts);
     expect(r.outage.fraction_survived_without_genset).toBeGreaterThanOrEqual(0.03);
     expect(r.outage.genset_dependent).toBe(false);
     expect(codes(r)).not.toContain('GENSET_SINGLE_POINT_OF_FAILURE');
     const copy = buildProposalCopy(r, s.assumptions);
-    expect(copy.sections.flatMap((x) => x.claims).map((c) => c.resultKey)).not.toContain('outage.fraction_survived_without_genset');
+    // v1-feedback #6 (owner decision) supersedes the v1 "absent" assertion: the N-1 claim is shown whenever a generator exists.
+    expect(copy.sections.flatMap((x) => x.claims).map((c) => c.resultKey)).toContain('outage.fraction_survived_without_genset');
     expect(JSON.stringify(copy)).not.toMatch(/single point of failure/i);
   });
   it('AC3: the proposal claim cites outage.fraction_survived_without_genset and its number equals the Result field', () => {

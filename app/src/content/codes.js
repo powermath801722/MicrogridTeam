@@ -95,7 +95,7 @@ const RAW = [
   },
   {
     id: 'CS-07',
-    item: 'Battery siting and fire protection must be designed to NFPA 855. The 2026 edition (section 9.2.1) calls for large-scale fire testing, including vent-gas ignition where flammable gas release is a hazard, and outdoor enclosure spacing analysed with expected wind. Setbacks, separation, fire-department access, and fire detection and suppression are not designed by this study. The study adds a fire-protection cost line only for indoor siting; for outdoor siting, confirm the detection and suppression scope in the vendor quote.',
+    item: 'Battery siting and fire protection must be designed to NFPA 855. The 2026 edition (section 9.2.1) calls for large-scale fire testing, including vent-gas ignition where flammable gas release is a hazard, and outdoor enclosure spacing analysed with expected wind. Setbacks, separation, fire-department access, and fire detection and suppression are not designed by this study. The study includes a BESS fire-protection cost line for both indoor and outdoor siting, priced as a share of the battery cost (an indoor fraction and an outdoor fraction, both unverified planning assumptions). That line is a cost allowance only: the study does not design setbacks, suppression or detection. Confirm the fire-protection scope in the vendor quote.',
     standard: 'NFPA 855',
     edition: 'NFPA 855, 2026 edition',
     applies_when: 'The design includes a battery, indoors or outdoors.',
@@ -150,7 +150,7 @@ const RAW = [
   },
   {
     id: 'CS-12',
-    item: 'If any backed-up load is an emergency or legally required standby load (for example life-safety loads at a clinic), other NEC articles and healthcare rules may apply instead of Article 702, and the AHJ may require a generator. This study does not classify loads and may recommend removing an existing generator; do not remove a generator that serves life-safety loads without PE and AHJ confirmation.',
+    item: 'If any backed-up load is an emergency or legally required standby load (for example life-safety loads at a clinic), other NEC articles and healthcare rules may apply instead of Article 702, and the AHJ may require a generator. This study does not classify loads. The sizing search never removes an existing generator: it keeps it in every option. A design entered without the existing generator (no generator, or a new one replacing it) is still simulated, but it is flagged with a warning, and its results assume the generator is gone. Removing or replacing a generator, and the emergency or standby source for life-safety loads, still need PE and AHJ confirmation.',
     standard: 'NFPA 70 (NEC) emergency and legally required standby articles; NFPA 110',
     edition: 'NEC 2026 (articles not listed in the project sources; confirm)',
     applies_when: 'Critical load includes life-safety, healthcare or legally required loads.',
@@ -172,7 +172,7 @@ const RAW = [
   },
   {
     id: 'CS-14',
-    item: 'An emergency generator needs an NFPA 110 Level and Class. The Class sets the minimum run time on stored fuel, so the fuel tank must be sized to the chosen Class. This study does not assign a Level or Class and does not check the tank against one.',
+    item: 'An emergency generator needs an NFPA 110 Level and Class. The Class sets the minimum run time on stored fuel, so the fuel tank must be sized to the chosen Class. If a Class is entered, the study checks the tank run time against that Class at rated load and at the design critical load, and warns if the tank falls short. When no Class is entered (the default), the tank is not checked against a Class. The study does not assign a Level or Class; the PE and AHJ choose them.',
     standard: 'NFPA 110',
     edition: 'edition not stated in the project sources (a retailer lists a 2025 edition as current; unverified)',
     applies_when: 'The design includes a generator.',

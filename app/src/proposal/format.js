@@ -69,3 +69,14 @@ export function resolveResultKey(result, path) {
   }
   return cur;
 }
+
+/** Assumption value at full precision (no significant-figure rounding): 0.000035 -> "0.000035", 1234567 -> "1,234,567". */
+export function formatAssumptionValue(v) {
+  if (!isNum(v)) return NA;
+  if (Number.isInteger(v)) return fmtNumber(v, 0);
+  let s = String(Number(v.toPrecision(12)));
+  if (/e/i.test(s)) s = v.toFixed(20).replace(/0+$/, '');
+  const neg = s.startsWith('-');
+  const [i, f] = s.replace('-', '').split('.');
+  return `${neg ? '-' : ''}${group(i)}${f ? `.${f}` : ''}`;
+}

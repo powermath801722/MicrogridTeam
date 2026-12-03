@@ -110,3 +110,55 @@ describe('codeItemsFor', () => {
     expect(codeItemsFor({}).every((i) => i.applies_to.includes('always'))).toBe(true);
   });
 });
+
+// v1-feedback item 2 (PDF p. 15): the codes list must match the fixed engine.
+describe('REG v1-feedback #2: codes list matches the fixed engine', () => {
+  const byId = (id) => CODE_ITEMS.find((i) => i.id === id);
+  const all = CODE_ITEMS.map(textOf).join('\n');
+
+  it('REG v1-feedback #2a: CS-12 no longer says the study may remove an existing generator (D1 / REQ-ENG-16)', () => {
+    expect(all).not.toMatch(/may recommend removing/i);
+    const t = byId('CS-12').item;
+    expect(t).toContain('The sizing search never removes an existing generator');
+    expect(t).toMatch(/flagged with a warning/);
+    expect(t).toMatch(/still need PE and AHJ confirmation/);
+    expect(byId('CS-12').who_reviews).toEqual(expect.arrayContaining([REVIEWERS.pe, REVIEWERS.ahj]));
+  });
+
+  it('REG v1-feedback #2b: CS-14 says the tank is checked against an entered NFPA 110 Class, and no Level/Class is assigned (F-07)', () => {
+    expect(all).not.toMatch(/does not check the tank against/i);
+    const t = byId('CS-14').item;
+    expect(t).toMatch(/If a Class is entered, the study checks the tank run time against that Class/);
+    expect(t).toMatch(/When no Class is entered \(the default\), the tank is not checked against a Class/);
+    expect(t).toMatch(/does not assign a Level or Class/);
+  });
+
+  it('REG v1-feedback #2c: CS-07 says the fire-protection cost line covers indoor and outdoor siting, with no design of setbacks, suppression or detection (F-02/F-13)', () => {
+    expect(all).not.toMatch(/only for indoor siting/i);
+    const t = byId('CS-07').item;
+    expect(t).toMatch(/fire-protection cost line for both indoor and outdoor siting/);
+    expect(t).toMatch(/an indoor fraction and an outdoor fraction/);
+    expect(t).toMatch(/does not design setbacks, suppression or detection/);
+    expect(t).toMatch(/Confirm the fire-protection scope in the vendor quote/);
+    expect(byId('CS-07').edition).toBe('NFPA 855, 2026 edition');
+  });
+
+  it('REG v1-feedback #2d: the human-readable checklist carries the same facts and drops the stale ones', () => {
+    const p = fileURLToPath(new URL('../../docs/codes-checklist.md', import.meta.url));
+    const md = fs.readFileSync(p, 'utf8');
+    expect(md).not.toMatch(/not checked in v1 \|/);
+    expect(md).not.toMatch(/Outdoor: no listing text, no cost line/);
+    expect(md).toMatch(/sizing search never removes an existing genset/);
+    expect(md).toMatch(/when no Class is entered/);
+    expect(md).toMatch(/does not assign a Level or Class/);
+    expect(md).toMatch(/does not design setbacks, suppression or detection/);
+  });
+
+  it('REG v1-feedback red F-2 CS-12 does not claim an entered design can never remove the generator', () => {
+    const t = byId('CS-12').item;
+    expect(t).not.toMatch(/\bThe study never removes\b/);
+    expect(t).toMatch(/sizing search never removes/);
+    expect(t).toMatch(/design entered without the existing generator[^.]*is still simulated[^.]*flagged with a warning/);
+    expect(byId('CS-12').who_reviews).toEqual(expect.arrayContaining([REVIEWERS.pe, REVIEWERS.ahj]));
+  });
+});

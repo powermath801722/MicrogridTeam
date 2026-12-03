@@ -81,3 +81,16 @@ describe('studyModel', () => {
     expect(slugify('Bayview Clinic (synthetic)!')).toBe('bayview-clinic-synthetic');
   });
 });
+
+describe('REG v1-feedback #13: modelled load tier', () => {
+  it('REG v1-feedback #13 tierOf returns modelled for the Tampa sample and a modelled CSV; Bayview stays synthetic', () => {
+    const tampa = fakeBundle();
+    tampa.site.id = 'tampa-outpatient-real';
+    expect(tierOf(formFromBundle(tampa), tampa)).toBe('modelled');
+    const bay = fakeBundle();
+    bay.site.id = 'bayview-clinic';
+    expect(tierOf(formFromBundle(bay), bay)).toBe('synthetic');
+    const form = { ...formFromBundle(bay), loadSource: 'csv', csvTier: 'modelled' };
+    expect(tierOf(form, bay)).toBe('modelled');
+  });
+});

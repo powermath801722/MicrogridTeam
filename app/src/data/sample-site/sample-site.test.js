@@ -207,8 +207,8 @@ describe('tampa-outpatient-real: NREL ComStock 2018 + Tampa Electric GSD Jan 202
     expect(Math.abs(d - t.demand.facility_rate_kw)).toBeLessThan(1e-9);
     expect(Math.abs(c.basic_service_charge_usd_per_day * 365 / 12 - t.fixed_monthly)).toBeLessThan(0.01);
   });
-  it('honest tier and provenance: modelled data is tier synthetic; cites S57/S58; critical split user/V', () => {
-    expect(site.load.tier).toBe('synthetic');
+  it('honest tier and provenance: modelled data is tier modelled; cites S57/S58; critical split user/V', () => {
+    expect(site.load.tier).toBe('modelled');
     expect(site.synthetic).toBe(true);
     expect(site.load.source_label.length).toBeLessThanOrEqual(200);
     expect(site.load.source_label).toMatch(/S57/);

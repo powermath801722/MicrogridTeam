@@ -54,7 +54,7 @@ try {
   check('home: h1 shows the app name', (await page.textContent('h1')).trim().length > 3, await page.textContent('h1'));
   const runButtons = page.getByRole('button', { name: /Run study for/i });
   await runButtons.first().waitFor({ timeout: 15000 });
-  check('home: 3 sample sites offered', (await runButtons.count()) === 3, `count=${await runButtons.count()}`);
+  check('home: 4 sample sites offered (Tampa real-data site added 2026-12-02)', (await runButtons.count()) === 4, `count=${await runButtons.count()}`);
   check('home: privacy statement and SYNTHETIC label visible', /synthetic/i.test(await page.textContent('main, body')));
   check('home: Resources link in footer/nav', (await page.getByRole('link', { name: /resources/i }).count()) > 0);
 
@@ -80,9 +80,9 @@ try {
   // 3. Proposal (client-side navigation keeps the in-memory study)
   await page.getByRole('link', { name: /create a proposal/i }).click();
   await page.waitForURL('**/proposal');
-  await page.waitForSelector('text=/not a real facility/i', { timeout: 15000 });
+  await page.waitForSelector('text=/Engineering studies still required/i', { timeout: 15000 }); // banner reworded; v1-feedback #7
   const prop = (await page.textContent('main')).toLowerCase();
-  check('proposal: renders with "not a real facility" wording', prop.includes('not a real facility'));
+  check('proposal: renders the screening line once on the cover, "Prepared for" Not specified, no [synthetic] tag (v1-feedback #7/#9/#11)', prop.includes('screening estimate') && /prepared for\s*not specified/.test(prop.replace(/\s+/g, ' ')) && !prop.includes('[synthetic]'));
   check('proposal: disclaimer (not tax/legal/engineering advice) present', /not (legal|tax|engineering)|sign-off|not .*advice/.test(prop));
   check('proposal: no banned phrase', BANNED.every((b) => !prop.includes(b)), BANNED.filter((b) => prop.includes(b)).join(','));
   check('proposal: ITC deadline / tax advisor wording present', /tax advisor|placed in service/.test(prop));
@@ -154,7 +154,7 @@ try {
   await sp.getByRole('button', { name: /Run study for/i }).first().click();
   await sp.waitForURL('**/results', { timeout: 30000 }); await sp.waitForSelector('svg', { timeout: 15000 });
   await overflow('results');
-  await sp.getByRole('link', { name: /create a proposal/i }).click(); await sp.waitForURL('**/proposal'); await sp.waitForSelector('text=/not a real facility/i');
+  await sp.getByRole('link', { name: /create a proposal/i }).click(); await sp.waitForURL('**/proposal'); await sp.waitForSelector('text=/Engineering studies still required/i');
   await overflow('proposal');
   for (const [p, label] of [['/resources', 'resources'], ['/ask', 'ask'], ['/study', 'study']]) {
     await sp.getByRole('link', { name: new RegExp(label === 'study' ? 'study|enter' : label, 'i') }).first().click().catch(async () => sp.goto(BASE + p));

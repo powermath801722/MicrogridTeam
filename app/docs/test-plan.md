@@ -127,9 +127,35 @@ Commands: `cd app && npm test`, `cd app && npm run build`, `cd app && node tests
 
 2026-12-02 (Tampa sample): 4th golden pin `tampa-outpatient-real` added after sanity checks (load 795,853.15 kWh, peak 227.36 kW, rate 0.04403, bill-before $94,863.81 = independent gross $95,203.83 less genset-served kWh $340.02, survival 1.0, N-1 0.9112, 8 warnings). Banner/proposal wording tests updated.
 
+2026-12-03 (v1-feedback round): the 15 items of `docs/v1-feedback.md` are verified in section 7. Golden hashes re-pinned for all 4 sites after a worktree-at-HEAD comparison proved zero numeric change (provenance row 42 `assumptions.capex.bess_fire_fraction_outdoor`, `finance.itc.deadline_banner` flag + `ITC_SOLAR_DEADLINE_BANNER` warning (red-team F-1), `labels.load_source_label`, Tampa tier label 'synthetic' -> 'modelled'); reasons are in the header of `tests/golden/hashes.test.mjs`. Superseded v1 assertions amended: pipeline "mandatory caveats" (survival caveat now `sectionCaveats.resilience`, #8), pipeline Tampa tier label (#9/#13), wave5 REQ-ENG-17 AC2 (N-1 claim shown whenever a generator exists, #6; the SPOF-warning-absent assertion is kept), `tests/e2e/smoke.mjs` (4 sample sites; screening wording; Proposal ready-selector). Smoke (incl. `page.pdf()`) runs in this container: 40/40. Pipeline Tampa warnings list gained `ITC_SOLAR_DEADLINE_BANNER`; exec-summary survival claims carry only the F-4 pointer caveat (Resilience claims none); emissions table caption is "Emissions by method (tonnes CO2e per year)" (F-6).
+
 ## 6. Conventions
 
 - A fixed defect gets a regression test named after its id (DEFECT-QA-nn or the owner's id).
 - Property tests record the seed in the test title; PRNG is mulberry32 only.
 - Hash pins change only with a reason in the commit message.
 - Incentive, code and safety statements in tests are not legal, tax or engineering sign-off. Qualified reviewers: tax advisor (incentives), AHJ and licensed PE (codes and design).
+
+## 7. v1-feedback (docs/v1-feedback.md) -> tests
+
+Acceptance file: `tests/acceptance/v1-feedback.test.mjs` (real Tampa Result -> `buildProposalCopy` -> render of `Proposal`). Test titles start `REG v1-feedback #N`.
+
+| # | Item | Acceptance test (tests/acceptance/v1-feedback.test.mjs) | Other tests | Status |
+|---|---|---|---|---|
+| 1 | Solar deadline text binding, no "No solar deadline banner" | #1, #1b (BOC before 2026-07-04) | `copy.test.js` | PASS |
+| 2 | Codes list matches fixed engine | #2 | `codes.test.js` | PASS |
+| 3 | Both BESS fire fractions shown | #3 | `defaults`/normalize tests, golden pins | PASS |
+| 4 | Cost basis vs proposed price labelled | #4 | `Proposal.test.jsx` | PASS |
+| 5 | "at least 336 hours" at the cap | #5 | `copy.test.js` | PASS |
+| 6 | N-1 91.1 % shown with a generator | #6 | `wave5.test.mjs` REQ-ENG-17 AC2 (amended), AC3 | PASS |
+| 7 | Screening text once on cover (+1 line in Assumptions) | #7 | smoke | PASS |
+| 8 | Resilience caveat once | #8 | `pipeline.test.mjs` mandatory caveats (amended) | PASS |
+| 9 | No "[synthetic]"; tier shown once | #9 | pipeline Tampa tier (amended) | PASS |
+| 10 | Six engineering studies listed once | #10 | `Proposal.test.jsx` | PASS |
+| 11 | "Prepared for" Not specified | #11 | `ProposalPage.test.jsx`, smoke | PASS |
+| 12 | 0.000035 shown; no "not shown" status | #12 | `format.test.js` | PASS |
+| 13 | Modelled tier for uploads | #13 (engine/schema half) | `Study.test.jsx`, `studyModel.test.js`, `load.test.js`, `schema.v1feedback.test.js` | PASS |
+| 14 | Emissions table 3 rows | #14 | `Proposal.test.jsx` | PASS |
+| 15 | Privacy paragraph once on Resources | #15 (proposal side) | `Resources.test.jsx` REG #15 | PASS |
+
+Observations (not failures): the load-tier label also appears a second time inside the single Assumptions screening line; the cover shows it once.

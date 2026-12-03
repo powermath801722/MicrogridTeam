@@ -52,7 +52,7 @@ export default function Results() {
   return (
     <div>
       <h1>Results: {result.site && result.site.name}</h1>
-      {!Dashboard && result.site && result.site.synthetic ? <p className="mg-banner mg-banner-warn" role="status">{BANNERS.synthetic}</p> : null}
+      {!Dashboard && result.site && (result.site.synthetic || result.site.load_tier === 'modelled') ? <p className="mg-banner mg-banner-warn" role="status">{BANNERS.synthetic}</p> : null}
       {notice ? <p className="mg-banner mg-banner-warn" role="status">{notice}</p> : null}
       <nav aria-label="Next steps" className="mg-actions">
         <Link className="mg-button" to="/proposal">

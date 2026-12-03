@@ -169,4 +169,17 @@ describe('REG tariff hint is data-driven', () => {
     expect(screen.getByText(/Tariff: Tampa Electric GSD \(January 2026\)\. This is a published utility rate/)).toBeInTheDocument();
     expect(screen.queryByText(/is illustrative, not a real utility rate/)).toBeNull();
   });
+
+  it('REG v1-feedback #13 the upload offers a modelled tier and the banner says screening estimate', async () => {
+    renderApp('/study');
+    const user = userEvent.setup();
+    await screen.findByLabelText(/PV size/);
+    await user.selectOptions(screen.getByLabelText('Load source'), 'csv');
+    const select = screen.getByLabelText(/How would you describe/);
+    expect(within(select).getByRole('option', { name: 'Modelled data (e.g. ComStock or other simulation)' })).toBeInTheDocument();
+    expect(within(select).getAllByRole('option').map((o) => o.value)).toEqual(['L1', 'L2', 'modelled']);
+    await user.selectOptions(select, 'modelled');
+    expect(screen.getByText(/Modelled \(public or simulated data\), a screening estimate/)).toBeInTheDocument();
+    expect(screen.getByText(/Load data tier: Modelled/)).toBeInTheDocument();
+  });
 });

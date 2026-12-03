@@ -29,8 +29,8 @@ Prompts in [`step-12-prompts.md`](step-12-prompts.md) and [`all-step-prompts.md`
 | 16 | "Add a Resources page … (the official documentation for each library, the GitHub repository and the step-by-step guide) and link to it from the app's header or footer." | `/resources`, linked in the header and footer; a test checks every `package.json` dependency is listed | It also lists every data source and standard the engine relies on (with S## ids and H/M/V status). |
 | 17 | "Add a netlify.toml and a README with deploy steps" | `netlify.toml`, `app/README.md` ("Deploy to Netlify") | Security headers in `netlify.toml`; GitHub Actions CI; secret and header check scripts. |
 | 18 | "push everything to main and tell me what was built and what is left for version 2" | All on `main`; `app/docs/v1-build-report.md` | The report includes a conflict log, human decisions and process notes. |
-| 19 | "After version 1 is live … send it back: '@agent-orchestrator Here is my feedback on version 1 …'" | ⏳ After the human deploy (`HANDOFF.md` §2) | The v2 prompt adds parallel fixes, regression tests and red-team re-review (`step-12-prompts.md` §12D). |
-| 20 | "submit your Netlify link and GitHub repository link" | GitHub: ✅ public. Netlify: ⏳ waiting for the human deploy | — |
+| 19 | "After version 1 is live … send it back: '@agent-orchestrator Here is my feedback on version 1 …'" | Done: owner feedback in `app/docs/v1-feedback.md`; fixes, regression tests and the summary in `app/docs/v2-build-report.md` and `app/docs/release-notes.md` (v2.0.0) | The v2 prompt adds parallel fixes, regression tests and red-team re-review (`step-12-prompts.md` §12D). |
+| 20 | "submit your Netlify link and GitHub repository link" | GitHub: ✅ public. Netlify: ✅ https://experts21microgrid.netlify.app | — |
 
 ## 2. What is *not* blurred
 

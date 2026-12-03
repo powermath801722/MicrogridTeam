@@ -5,7 +5,7 @@ import React, { useMemo, useState } from 'react';
 import './print.css';
 import { buildProposalCopy, DISCLAIMER } from './copy.js';
 import {
-  fmtNumber, formatKw, formatKwh, formatPct, formatTonnes, formatUsd, resolveResultKey,
+  formatAssumptionValue, formatKw, formatKwh, formatPct, formatTonnes, formatUsd, resolveResultKey,
 } from './format.js';
 import {
   CONTINGENCY_DEFAULT, CONTINGENCY_MAX, MARKUP_DEFAULT, MARKUP_MAX, incentiveLine, priceLines, validateContingency, validateMarkup,
@@ -13,31 +13,34 @@ import {
 import { sanitizeBranding } from './branding.js';
 import { BANNERS, LABELS, APP_NAME } from '../content/ui.js';
 import { ENGINEERING_STUDIES_REQUIRED, NOT_ADVICE_LONG, QUALIFIED_REVIEWERS } from '../content/disclaimers.js';
-import { DATA_SOURCES } from '../data/resources.js';
+import * as RESOURCES from '../data/resources.js';
 import { codeItemsFor } from '../content/codes.js';
 import { warnItems, coverStampLines, placeWarnings, codeFlags } from './warnings.js';
 import { SurvivalChart } from '../charts/Charts.jsx';
 import '../charts/charts.css';
 
-const SOURCE_STATUS = Object.fromEntries(DATA_SOURCES.map((s) => [s.id, s.status]));
+// Status lookup: the full map (every S-id) when resources.js provides it, else the Resources-page sources.
+const sourceStatus = (id) => RESOURCES.SOURCE_STATUS_ALL?.[id]
+  ?? (RESOURCES.DATA_SOURCES ?? []).find((s) => s.id === id)?.status
+  ?? (id === 'user' || id === 'quote' ? id : 'not rated');
 
 const WarnNote = ({ w }) => <span className="mp-claim-warn" data-warning-code={w.code}>{`Warning ${w.code}: ${w.message}`}</span>;
 
-const Claim = ({ claim, warns = [] }) => (
+const DEADLINE_RE = /December 31, 2027/;
+const Claim = ({ claim, warns = [], hideDeadline = false }) => (
   <li className="mp-claim" data-result-key={claim.resultKey}>
     <span className="mp-claim-text">{claim.text}</span>
-    <span className="mp-tier" title="Load-data tier">{` [${claim.dataTier}]`}</span>
-    {claim.caveat ? <span className="mp-caveat">{claim.caveat}</span> : null}
+    {claim.caveat && !(hideDeadline && DEADLINE_RE.test(claim.caveat)) ? <span className="mp-caveat">{claim.caveat}</span> : null}
     {warns.map((w, i) => <WarnNote key={`${w.code}-${i}`} w={w} />)}
   </li>
 );
 
-function CopySection({ section, children, first, placed }) {
+function CopySection({ section, children, first, placed, hideDeadline }) {
   return (
     <section className={`mp-section${first ? ' mp-first' : ''}`} id={`mp-${section.id}`} aria-labelledby={`mp-${section.id}-h`}>
       <h2 id={`mp-${section.id}-h`}>{section.heading}</h2>
       {section.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
-      {section.claims.length ? <ul className="mp-claims">{section.claims.map((c, i) => <Claim key={`${c.resultKey}-${i}`} claim={c} warns={placed?.get(`${section.id}:${i}`)} />)}</ul> : null}
+      {section.claims.length ? <ul className="mp-claims">{section.claims.map((c, i) => <Claim key={`${c.resultKey}-${i}`} claim={c} hideDeadline={hideDeadline} warns={placed?.get(`${section.id}:${i}`)} />)}</ul> : null}
       {children}
     </section>
   );
@@ -53,14 +56,18 @@ function Table({ caption, head, rows, className = '' }) {
   );
 }
 
-function PricingTable({ priced, itc }) {
-  const rows = priced.lines.map((l) => [
-    l.label, l.basis.label, l.basis.kind === 'benchmark' && l.benchmark_year != null ? String(l.benchmark_year) : 'n/a',
-    formatUsd(l.cost_usd), formatUsd(l.price_display_usd),
-  ]);
+function PricingTable({ priced, itc, note, isoInControls }) {
+  const rows = priced.lines.map((l) => {
+    const inCtl = isoInControls && l.id === 'isolation_device' && !l.cost_usd;
+    return [
+      l.label, l.basis.label, l.basis.kind === 'benchmark' && l.benchmark_year != null ? String(l.benchmark_year) : 'n/a',
+      inCtl ? 'included in controls' : formatUsd(l.cost_usd), inCtl ? 'included in controls' : formatUsd(l.price_display_usd),
+    ];
+  });
   return (
     <div className="mp-block">
       <h3>Itemised installed price</h3>
+      {note ? <p className="mp-cost-basis">{note}</p> : null}
       <p>
         {`Price per line is the engine cost plus a markup of ${formatPct(priced.markup)}; lines are rounded half-up to $100 (to $10 under $10,000) and the total is the sum of the rounded lines. `}
         Each line shows its basis: a benchmark with its source, a vendor quote, or a user assumption.
@@ -138,11 +145,19 @@ export default function Proposal({ result, assumptions, branding }) {
     ['Battery siting', String(get('design.bess.siting') ?? 'n/a')],
   ];
   const provenance = Array.isArray(result.provenance) ? result.provenance : [];
+  const avoidedOk = get('emissions.avoided.available') === true && typeof get('emissions.avoided.avoided_kg_co2e') === 'number';
   const emRows = [
-    [get('emissions.location_based.method_label') ?? 'Location-based', formatTonnes(get('emissions.location_based.before_kg_co2e')), formatTonnes(get('emissions.location_based.after_kg_co2e'))],
+    [get('emissions.location_based.method_label') ?? 'Location-based', formatTonnes(get('emissions.location_based.before_kg_co2e')), formatTonnes(get('emissions.location_based.after_kg_co2e')), LABELS.notApplicable],
+    [get('emissions.avoided.method_label') ?? 'Estimated avoided (eGRID non-baseload)', LABELS.notApplicable, LABELS.notApplicable,
+      avoidedOk ? formatTonnes(get('emissions.avoided.avoided_kg_co2e')) : LABELS.notAvailable],
+    ['On-site generator combustion (change from the existing site)', formatTonnes(get('emissions.onsite_before_kg_co2')), formatTonnes(get('emissions.onsite_after_kg_co2')), formatTonnes(get('emissions.onsite_delta_kg_co2'))],
   ];
+  const screeningLine = copy.screeningLine ?? BANNERS.screening;
+  const tierLabel = copy.dataTier?.label ?? String(get('labels.load_tier'));
+  const studies = Array.isArray(copy.engineeringStudies) && copy.engineeringStudies.length ? copy.engineeringStudies : null;
+  const resilienceCaveat = copy.sectionCaveats?.resilience;
 
-  const renderCopy = (id, children, first) => (byId[id] ? <CopySection key={id} section={byId[id]} first={first} placed={placed}>{children}</CopySection> : null);
+  const renderCopy = (id, children, first) => (byId[id] ? <CopySection key={id} section={byId[id]} first={first} placed={placed} hideDeadline={id === 'incentives' && bannerOn}>{children}</CopySection> : null);
 
   return (
     <div className="mp-root" style={styleVars}>
@@ -164,13 +179,12 @@ export default function Proposal({ result, assumptions, branding }) {
           <p className="mp-sub">{get('site.name')}</p>
           <dl className="mp-meta">
             {b.company_name ? <><dt>Prepared by</dt><dd>{b.company_name}</dd></> : null}
-            {b.prepared_for ? <><dt>Prepared for</dt><dd>{b.prepared_for}</dd></> : null}
+            <dt>Prepared for</dt><dd>{b.prepared_for || 'Not specified'}</dd>
             {b.date_iso ? <><dt>Date</dt><dd>{b.date_iso}</dd></> : null}
-            <dt>Load data tier</dt><dd>{String(get('labels.load_tier'))}</dd>
+            <dt>Load data tier</dt><dd>{tierLabel}</dd>
           </dl>
           {stamp.map((t, i) => <p key={i} className="mp-stamp" data-testid="cover-stamp" role="note">{t}</p>)}
-          {result.site?.synthetic ? <p className="mp-banner mp-banner-warn">{BANNERS.synthetic}</p> : null}
-          {screening ? <p className="mp-banner mp-banner-warn">{BANNERS.screening}</p> : null}
+          {screening || result.site?.synthetic ? <p className="mp-banner mp-banner-warn" data-testid="screening-banner">{screeningLine}</p> : null}
           {byId.cover?.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
           <p className="mp-disclaimer" data-testid="cover-disclaimer">{DISCLAIMER}</p>
         </header>
@@ -191,11 +205,16 @@ export default function Proposal({ result, assumptions, branding }) {
           <Table caption="Simulated annual performance" head={['Measure', 'Estimate']} rows={perfRows} />
         </section>
 
-        {renderCopy('resilience', <div className="mp-chart"><SurvivalChart result={result} /></div>)}
-        {renderCopy('economics', <PricingTable priced={priced} itc={itc} />)}
+        {renderCopy('resilience', (
+          <>
+            {resilienceCaveat ? <p className="mp-caveat mp-section-caveat" data-testid="resilience-caveat">{resilienceCaveat}</p> : null}
+            <div className="mp-chart"><SurvivalChart result={result} /></div>
+          </>
+        ))}
+        {renderCopy('economics', <PricingTable priced={priced} itc={itc} note={copy.costBasisNote} isoInControls={(result.warnings ?? []).some((w) => w.code === 'ISOLATION_DEVICE_IN_CONTROLS')} />)}
         {renderCopy('incentives', bannerOn ? <p className="mp-banner mp-banner-deadline" role="note">{BANNERS.itcDeadline}</p> : null)}
         {renderCopy('emissions', (
-          <Table caption="Location-based emissions by method (tonnes CO2e per year)" head={['Method', 'Before', 'After']} rows={emRows} />
+          <Table caption="Emissions by method (tonnes CO2e per year)" head={['Method', 'Before', 'After', 'Estimate or change']} rows={emRows} />
         ))}
 
         {renderCopy('codes_and_standards', codes.length ? (
@@ -205,7 +224,11 @@ export default function Proposal({ result, assumptions, branding }) {
 
         <section className="mp-section" id="mp-engineering_studies" aria-labelledby="mp-engineering_studies-h">
           <h2 id="mp-engineering_studies-h">Engineering studies still required</h2>
-          <p>{ENGINEERING_STUDIES_REQUIRED}</p>
+          {studies ? (
+            <ul className="mp-studies" data-testid="engineering-studies">
+              {studies.map((x, i) => <li key={i}><strong>{x.title}</strong>{x.text ? ` ${x.text}` : ''}</li>)}
+            </ul>
+          ) : <p>{ENGINEERING_STUDIES_REQUIRED}</p>}
           <Table caption="Who must confirm what" head={['Reviewer', 'Covers']}
             rows={Object.values(QUALIFIED_REVIEWERS).map((r) => [r.reviewer, r.covers])} />
         </section>
@@ -215,11 +238,12 @@ export default function Proposal({ result, assumptions, branding }) {
             <Table caption="Assumptions used, with unit and source" head={['Assumption', 'Value', 'Unit', 'Source', 'Status']}
               rows={provenance.map((p) => [
                 String(p.label ?? p.key),
-                typeof p.value === 'number' ? fmtNumber(p.value, Math.abs(p.value) < 1 ? 4 : 2, true) : String(p.value ?? LABELS.notApplicable),
+                typeof p.value === 'number' ? formatAssumptionValue(p.value) : String(p.value ?? LABELS.notApplicable),
                 String(p.unit ?? ''),
                 String(p.source ?? 'not stated'),
-                SOURCE_STATUS[p.source] ?? (p.source === 'user' || p.source === 'quote' ? p.source : 'not shown'),
+                sourceStatus(p.source),
               ])} className="mp-provenance" />
+            <p className="mp-note" data-testid="assumptions-screening">{`${screening || result.site?.synthetic ? `${screeningLine} ` : ''}Load data: ${tierLabel}.${copy.dataTier?.note ? ` ${copy.dataTier.note}` : ''}`}</p>
             <p className="mp-note">Status key: H verified against a primary source; M secondary source; V unverified. User and quote entries carry no source status.</p>
           </div>
         ))}

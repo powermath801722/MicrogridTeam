@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import pkg from '../../package.json';
-import { DATA_SOURCES, LIBRARIES, PROJECT_LINKS, STANDARDS } from './resources.js';
+import { DATA_SOURCES, LIBRARIES, PROJECT_LINKS, SOURCE_STATUS_ALL, STANDARDS } from './resources.js';
+import { DEFAULT_LIST } from './defaults.js';
 
 const sourcesMd = readFileSync(new URL('../../../docs/sources.md', import.meta.url), 'utf8');
 const sourceRows = new Map();
@@ -58,5 +59,18 @@ describe('resources data (REQ-RES-01)', () => {
     const urls = PROJECT_LINKS.map((p) => p.url);
     expect(urls).toContain('https://github.com/powermath801722/MicrogridTeam');
     expect(urls).toContain('https://claude.ai/artifact/NTCut33EUofio3qY7ZNCXQ');
+  });
+});
+
+describe('REQ v1-feedback #12: source status lookup', () => {
+  it('REG v1-feedback #12 every defaults.js source has a status that matches docs/sources.md', () => {
+    const ids = new Set(DEFAULT_LIST.map((d) => d.source).filter((x) => /^S\d\d$/.test(x)));
+    expect(ids.size).toBeGreaterThan(10);
+    for (const id of ids) {
+      expect(SOURCE_STATUS_ALL[id], `${id} has no status`).toMatch(/^[HMV]$/);
+      expect(SOURCE_STATUS_ALL[id], id).toBe(sourceRows.get(id).status);
+    }
+    expect(SOURCE_STATUS_ALL.S18).toBe('M');
+    expect(SOURCE_STATUS_ALL.S35).toBe('H');
   });
 });

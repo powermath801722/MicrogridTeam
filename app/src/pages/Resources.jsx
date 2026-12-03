@@ -1,5 +1,5 @@
 import ExternalLink from '../components/ExternalLink.jsx';
-import { DATA_SOURCES, LIBRARIES, PRIVACY_NOTE, PROJECT_LINKS, STANDARDS } from '../data/resources.js';
+import { DATA_SOURCES, LIBRARIES, PROJECT_LINKS, STANDARDS } from '../data/resources.js';
 
 const KIND_LABEL = { runtime: 'Runtime library', dev: 'Build and test tool', platform: 'Platform' };
 
@@ -102,11 +102,6 @@ export default function Resources() {
       <section aria-labelledby="res-std">
         <h2 id="res-std">Standards and regulations</h2>
         <SourceTable rows={STANDARDS} caption="Standards, codes and regulations" />
-      </section>
-
-      <section aria-labelledby="res-priv">
-        <h2 id="res-priv">Privacy</h2>
-        <p>{PRIVACY_NOTE}</p>
       </section>
     </div>
   );

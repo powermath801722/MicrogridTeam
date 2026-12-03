@@ -133,13 +133,15 @@ describe('computeItc', () => {
     const r = computeItc({ capex_lines: lines, itc: { begin_construction: null, placed_in_service: null, pwa: false, domestic_content: false, feoc_attested: false }, pv_kwac: 333, bess_kw: 250 });
     expect(r.total_usd).toBe(0);
     expect(r.solar.reasons).toContain('MISSING_DATES');
-    expect(r.deadline_banner).toBe(false);
+    // F-1: BOC missing ⇒ the continuity path is not established, so the Dec 31 2027 deadline banner is raised.
+    expect(r.deadline_banner).toBe(true);
   });
   it('solar deadline missed, storage still eligible', () => {
     const r = computeItc({ capex_lines: lines, itc: { begin_construction: '2026-09-01', placed_in_service: '2028-01-01', pwa: false, domestic_content: false, feoc_attested: true }, pv_kwac: 333, bess_kw: 250 });
     expect(r.solar.amount_usd).toBe(0);
     expect(r.storage.rate).toBeCloseTo(0.3, 12); // under 1 MWac
-    expect(r.deadline_banner).toBe(false);
+    // F-1: the banner explains WHY the solar credit is 0 here; it is raised whatever the rate.
+    expect(r.deadline_banner).toBe(true);
   });
   it('dates constants are the docs/07 lines', () => {
     expect(ITC_DATES).toEqual({ solar_boc_deadline: '2026-07-04', solar_pis_deadline: '2027-12-31', feoc_boc_from: '2026-01-01', storage_phasedown_boc_from: '2034-01-01' });
@@ -190,5 +192,44 @@ describe('wave-4 regressions (incentives)', () => {
     const r = computeItc({ capex_lines: [lines[1]], itc: { ...base, feoc_attested: true }, pv_kwac: 0, bess_kw: 250 });
     expect(r.solar.reasons).toEqual(['NO_BASIS']);
     expect(r.solar.reason).toMatch(/no credit basis/);
+  });
+});
+
+describe('v1-feedback #1 / red-team F-1 (incentives)', () => {
+  const pvOnly = [{ id: 'pv', cost_usd: 720000, itc_tech: 'solar' }, { id: 'bess', cost_usd: 550000, itc_tech: 'storage' }];
+  const noPv = [{ id: 'pv', cost_usd: 0, itc_tech: 'solar' }, { id: 'bess', cost_usd: 550000, itc_tech: 'storage' }];
+  const run = (lines, itc) => computeItc({ capex_lines: lines, itc: { placed_in_service: '2027-12-15', pwa: false, domestic_content: false, ...itc }, pv_kwac: 333, bess_kw: 250 });
+  const banner = (r) => r.warnings.filter((x) => x.code === 'ITC_SOLAR_DEADLINE_BANNER');
+
+  it('REG v1-feedback #1 deadline banner raised for solar after the BOC cutoff even when FEOC blocks the credit', () => {
+    // Tampa-like: BOC 2027-04-01, FEOC not attested ⇒ solar rate 0, but the PIS deadline still binds [S26 H][S27 H].
+    const r = run(pvOnly, { begin_construction: '2027-04-01', feoc_attested: false });
+    expect(r.solar.rate).toBe(0);
+    expect(r.solar.reasons).toContain('FEOC_NOT_ATTESTED');
+    expect(r.deadline_banner).toBe(true);
+    expect(banner(r).length).toBe(1);
+    expect(banner(r)[0].result_key).toBe('finance.itc.deadline_banner');
+    // Rate and amount unchanged by the fix.
+    expect(r.solar.amount_usd).toBe(0);
+    expect(r.total_usd).toBe(0);
+    // No solar ⇒ false.
+    const n = run(noPv, { begin_construction: '2027-04-01', feoc_attested: false });
+    expect(n.deadline_banner).toBe(false);
+    expect(banner(n).length).toBe(0);
+    // BOC on or before the cutoff (continuity path) ⇒ false, either FEOC state.
+    for (const feoc_attested of [false, true]) {
+      const b = run(pvOnly, { begin_construction: '2026-07-04', feoc_attested });
+      expect(b.deadline_banner).toBe(false);
+      expect(banner(b).length).toBe(0);
+    }
+  });
+
+  // Date-boundary table on the BOC line, both sides, both FEOC states.
+  it.each([
+    ['2026-07-03', false], ['2026-07-04', false], ['2026-07-05', true], ['2027-04-01', true], [null, true], ['', true], ['07/05/2026', true],
+  ])('BOC %s ⇒ deadline_banner %s (FEOC attested or not)', (boc, expected) => {
+    for (const feoc_attested of [false, true]) {
+      expect(run(pvOnly, { begin_construction: boc, feoc_attested }).deadline_banner).toBe(expected);
+    }
   });
 });

@@ -145,7 +145,7 @@ export const BESS_LISTING_NOTE =
   'Installation is expected to follow NFPA 855 (2026 edition assumed). Editions in force depend on the local code adoption; the authority having jurisdiction decides.';
 export const BESS_OUTDOOR_FIRE_NOTE =
   'Outdoor battery siting is assumed. Separation distances, spacing and fire-department access still need confirmation with the authority having jurisdiction. ' +
-  'Confirm that fire detection and protection are included in the battery vendor quote or priced separately.';
+  'An outdoor fire-protection allowance (the outdoor fraction of battery cost) is already priced; the vendor quote must confirm its scope, and fire detection and protection must be included in the quote or priced separately.';
 export const BESS_INDOOR_FIRE_NOTE =
   'Indoor battery siting is assumed, so a fire-protection cost line is included.';
 
@@ -222,3 +222,40 @@ export const SALVAGE_LEAD = 'Assumed residual value of the last battery replacem
 export const SALVAGE_CAVEAT = 'Unverified (V): a straight-line residual credit for unused battery life, not a quote. Confirm with the vendor and a qualified tax adviser.';
 export const GENSET_REMOVED_LEAD = 'Existing generator rating retained in this design (the existing generator is removed)';
 export const TANK_WARNING_CODE = 'GENSET_TANK_BELOW_NFPA110_CLASS';
+
+// ---- v1-feedback round (items 1, 4, 9, 10): single-source strings the proposal renders once ----
+/** Item 1: construction begins after July 4, 2026, so the December 31, 2027 placed-in-service deadline binds. */
+export const SOLAR_DEADLINE_AFTER_BOC =
+  'Solar tax credit deadline: construction begins after July 4, 2026, so the system must be placed in service by December 31, 2027 to qualify. ' +
+  'Confirm with a qualified tax advisor.';
+
+/** Item 4: why there are two cost figures. */
+export const COST_BASIS_LABEL = 'Engine cost basis (used for NPV)';
+export const COST_BASIS_NOTE =
+  'The proposed price is the engine cost basis plus contingency and markup. The net present value is calculated from the cost basis, not from the proposed price, so a customer paying the proposed price would see a lower net present value.';
+
+/** Item 9: the data tier is shown once, as a label and a note. */
+export const DATA_TIER_TEXT = Object.freeze({
+  L1: { label: 'utility interval data (L1)', note: 'The load comes from the facility\'s utility interval meter data.' },
+  L2: { label: 'submetered data (L2)', note: 'The load comes from submetered data for this facility.' },
+  L3: { label: 'screening-level load data (L3)', note: 'The load is screening-level data, not utility interval data.' },
+  L4: { label: 'screening-level load data (L4)', note: 'The load is screening-level data, not utility interval data.' },
+  modelled: { label: 'modelled (public or simulated data)', note: 'The load is a sample or modelled load profile, not this facility\'s own meter data; it is modelled from public or simulated data, not metered at this site.' },
+  synthetic: { label: 'synthetic sample', note: 'The load is a sample or modelled load profile, not this facility\'s own meter data.' },
+});
+export const DATA_TIER_FALLBACK = Object.freeze({ label: 'screening-level load data', note: 'The load is screening-level data, not utility interval data.' });
+
+/** Item 10: the studies the screening results do not replace, rendered once as a list. */
+export const ENGINEERING_STUDIES = Object.freeze([
+  { title: 'Protection coordination', text: 'Confirms that breakers, relays and inverter settings isolate a fault selectively, including when the site is islanded.' },
+  { title: 'Arc-flash', text: 'Calculates incident energy and sets equipment labels and work practices for the added sources.' },
+  { title: 'Short-circuit', text: 'Checks equipment ratings against the fault current added by the solar, battery and generator.' },
+  { title: 'Stability', text: 'Checks that the sources share load and ride through transfers and load steps without tripping.' },
+  { title: 'Interconnection impact', text: 'The utility\'s study of the project\'s effect on its feeder; its timing and any upgrade costs are set by the utility.' },
+  { title: 'Structural', text: 'A structural engineer confirms the roof or ground mounts, battery pad and equipment loads.' },
+]);
+
+/** Item 5: simulation-cap wording. */
+export const OUTAGE_CAP_SUFFIX = '(the longest outage simulated)';
+
+export const EXEC_SURVIVAL_POINTER = 'Typical weather year; generator failures not modelled; see Resilience.';

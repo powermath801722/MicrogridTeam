@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatUsd, formatPct, formatYears, formatTonnes, formatKw, formatKwh, resolveResultKey, roundTo } from './format.js';
+import { formatUsd, formatPct, formatYears, formatTonnes, formatKw, formatKwh, formatAssumptionValue, resolveResultKey, roundTo } from './format.js';
 import { makeFixtureResult } from '../content/fixture-result.js';
 
 describe('formatters', () => {
@@ -36,6 +36,19 @@ describe('formatters', () => {
   it('roundTo is half-up without float drift', () => {
     expect(roundTo(1.005, 2)).toBe(1.01);
     expect(roundTo(-2.5, 0)).toBe(-3);
+  });
+});
+
+describe('formatAssumptionValue', () => {
+  it('REG v1-feedback #12 keeps small values at full precision', () => {
+    expect(formatAssumptionValue(0.000035)).toBe('0.000035');
+    expect(formatAssumptionValue(1e-7)).toBe('0.0000001');
+    expect(formatAssumptionValue(0.07)).toBe('0.07');
+    expect(formatAssumptionValue(0.0123456)).toBe('0.0123456');
+    expect(formatAssumptionValue(1234567)).toBe('1,234,567');
+    expect(formatAssumptionValue(-1234.5)).toBe('-1,234.5');
+    expect(formatAssumptionValue(0.1 + 0.2)).toBe('0.3');
+    expect(formatAssumptionValue(NaN)).toBe('n/a');
   });
 });
 

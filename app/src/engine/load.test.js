@@ -161,4 +161,29 @@ describe('load tier flag', () => {
     expect(s.site.annual_kwh).toBe(876000);
     expect(s.critical_fraction_of_energy).toBeCloseTo(0.4, 12);
   });
+
+  it('REG v1-feedback #13 describeLoadTier rejects non-string tiers and truncates the echo', () => {
+    for (const t of [['modelled'], { toString: () => 'L1' }, 1, null]) {
+      expect(() => describeLoadTier(t)).toThrow(expect.objectContaining({ code: 'LOAD_TIER' }));
+    }
+    let err;
+    try { describeLoadTier('x'.repeat(500)); } catch (e) { err = e; }
+    expect(err.code).toBe('LOAD_TIER');
+    expect(err.message).toContain('x'.repeat(40));
+    expect(err.message).not.toContain('x'.repeat(41));
+  });
+
+  it('REG v1-feedback #13 modelled tier', () => {
+    const t = describeLoadTier('modelled');
+    expect(t.tier).toBe('modelled');
+    expect(t.screening).toBe(true);
+    expect(t.label).toBe('Modelled load from public or simulated data, not metered at this site (screening estimate)');
+    const site = new Float64Array(HOURS_PER_YEAR).fill(100);
+    const crit = new Float64Array(HOURS_PER_YEAR).fill(40);
+    const m = summarizeLoad({ site_kw: site, critical_kw: crit, tier: 'modelled' });
+    const l1 = summarizeLoad({ site_kw: site, critical_kw: crit, tier: 'L1' });
+    expect(m.tier.tier).toBe('modelled');
+    expect(m.site).toEqual(l1.site);
+    expect(m.critical_fraction_of_energy).toBe(l1.critical_fraction_of_energy);
+  });
 });

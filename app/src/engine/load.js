@@ -35,12 +35,13 @@ export const LOAD_TIERS = Object.freeze({
   L1: { tier: 'L1', screening: false, label: 'Utility interval data (hourly, 12 months)' },
   L2: { tier: 'L2', screening: false, label: 'Building automation / submeter data' },
   synthetic: { tier: 'synthetic', screening: true, label: 'Sample or modelled load, not metered at this site (screening estimate)' },
+  modelled: { tier: 'modelled', screening: true, label: 'Modelled load from public or simulated data, not metered at this site (screening estimate)' },
 });
 
 /** Tier flag. L3/L4 are rejected in v1 (REQ-NEG-02) so they throw. Returns a fresh plain object. */
 export function describeLoadTier(tier) {
-  const t = Object.prototype.hasOwnProperty.call(LOAD_TIERS, tier) ? LOAD_TIERS[tier] : null;
-  if (!t) throw engineError('LOAD_TIER', 'site.load.tier', `Load tier "${tier}" is not supported in v1 (allowed: L1, L2, synthetic).`);
+  const t = typeof tier === 'string' && Object.prototype.hasOwnProperty.call(LOAD_TIERS, tier) ? LOAD_TIERS[tier] : null;
+  if (!t) throw engineError('LOAD_TIER', 'site.load.tier', `Load tier "${String(tier).slice(0, 40)}" is not supported in v1 (allowed: L1, L2, modelled, synthetic).`);
   return { ...t };
 }
 
@@ -150,7 +151,7 @@ export function loadStats(kw) {
 
 /**
  * Convenience bundle for index.js: statistics for site and critical load plus the tier flag.
- * `tier` ∈ 'L1'|'L2'|'synthetic'.
+ * `tier` ∈ 'L1'|'L2'|'modelled'|'synthetic'.
  */
 export function summarizeLoad({ site_kw, critical_kw, tier }) {
   return {

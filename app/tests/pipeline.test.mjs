@@ -68,7 +68,14 @@ describe.each(SAMPLE_SITES.map((s) => s.id))('pipeline: %s', (id) => {
   it('mandatory caveats: survival (TMY/no genset failure), demand savings (upper bound), avoided emissions (non-baseload), ITC (tax advisor)', () => {
     const claims = copy.sections.flatMap((x) => x.claims);
     const by = (re) => claims.filter((c) => re.test(c.resultKey));
-    for (const c of by(/^outage\.fraction_survived$/)) expect(c.caveat, c.text).toBeTruthy();
+    // v1-feedback #8: the survival caveat is ONE section caveat (sectionCaveats.resilience). Resilience-section claims carry no per-claim
+    // caveat; exec-summary claims carry only the short pointer (red-team F-4) that sends the reader to the Resilience section.
+    expect(copy.sectionCaveats.resilience, 'section survival caveat').toMatch(/typical weather year/i);
+    expect(copy.sectionCaveats.resilience).toMatch(/not a promise/i);
+    const resilience = copy.sections.find((x) => x.id === 'resilience');
+    for (const c of resilience.claims.filter((k) => /^outage\./.test(k.resultKey))) expect(c.caveat, `v1-feedback #8: no per-claim repeat in Resilience: ${c.text}`).toBeNull();
+    const exec = copy.sections.find((x) => x.id === 'executive_summary');
+    for (const c of exec.claims.filter((k) => /^outage\.fraction_survived/.test(k.resultKey))) expect(c.caveat, c.text).toMatch(/see Resilience/i);
     for (const c of by(/demand_savings/)) expect((c.caveat ?? '') + c.text, c.text).toMatch(/upper bound/i);
     for (const c of by(/^emissions\.avoided/)) expect((c.caveat ?? '') + c.text).toMatch(/non-baseload/i);
     for (const c of by(/^finance\.itc/)) expect(c.caveat, c.text).toMatch(/tax advisor/i);
@@ -201,11 +208,11 @@ describe('tampa-outpatient-real [REQ-DAT-03]: sanity, cross-checks against docs/
     expect(r.outage.fraction_survived_without_genset).toBeCloseTo(0.9112, 4);
     expect(r.outage.genset_dependent).toBe(false);
     expect(r.outage.goal.pass).toBe(true);
-    expect(r.labels.load_tier).toBe('synthetic');
+    expect(r.labels.load_tier).toBe('modelled'); // v1-feedback #9/#13: modelled from public NREL ComStock data, was 'synthetic'
     expect(r.labels.screening).toBe(true);
     expect(r.warnings.map((w) => w.code).sort()).toEqual([
       'BENCHMARK_STALE', 'BESS_SALVAGE_CREDIT', 'DEMAND_SAVINGS_UPPER_BOUND', 'EMISSIONS_AVOIDED_METHOD',
-      'ISOLATION_DEVICE_IN_CONTROLS', 'ITC_FEOC_REQUIRED', 'ITC_FEOC_REQUIRED', 'TARIFF_HOLIDAYS_NOT_MODELLED',
+      'ISOLATION_DEVICE_IN_CONTROLS', 'ITC_FEOC_REQUIRED', 'ITC_FEOC_REQUIRED', 'ITC_SOLAR_DEADLINE_BANNER', 'TARIFF_HOLIDAYS_NOT_MODELLED', // ITC_SOLAR_DEADLINE_BANNER: red-team F-1 (v1-feedback #1)
     ]);
     expect(r.warnings.some((w) => w.code === 'GENSET_SINGLE_POINT_OF_FAILURE')).toBe(false);
   }, 60000);

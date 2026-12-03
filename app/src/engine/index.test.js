@@ -1,7 +1,7 @@
 // index.test.js: runAnalysis composition on the Bayview sample site (integration) + sizing timing.
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { runAnalysis, ENGINE_VERSION, analysisYear } from './index.js';
+import { runAnalysis, ENGINE_VERSION, analysisYear, loadSourceLabel, LOAD_SOURCE_LABEL_MAX } from './index.js';
 import { runSizing } from './sizing.js';
 import { validateResult } from './schema.js';
 import { loadSampleSite, SAMPLE_SITES } from '../data/sample-site/index.js';
@@ -205,5 +205,30 @@ describe('Henrik relay (Grace F-07)', () => {
     const y = runAnalysis(x.site, x.design, x.assumptions, { include_hourly: false });
     expect(y.ok, JSON.stringify(y.errors)).toBe(true);
     expect(y.warnings.map((w) => w.code)).toContain('GENSET_TANK_BELOW_NFPA110_CLASS');
+  });
+});
+
+describe('v1-feedback #9 (red-team F-3)', () => {
+  it('REG v1-feedback #9 Result labels carry the load source label', () => {
+    // Tampa (modelled ComStock data): the label reaches result.labels verbatim (already trimmed, <= 200 chars).
+    const t = loadSampleSite('tampa-outpatient-real');
+    const rt = runAnalysis(t.site, t.design, t.assumptions, { include_hourly: false });
+    expect(rt.ok, JSON.stringify(rt.errors)).toBe(true);
+    expect(typeof rt.labels.load_source_label).toBe('string');
+    expect(rt.labels.load_source_label.startsWith('Modelled from NREL public data')).toBe(true);
+    expect(rt.labels.load_source_label).toBe(t.site.load.source_label.trim());
+    expect(rt.labels.load_source_label.length).toBeLessThanOrEqual(LOAD_SOURCE_LABEL_MAX);
+    expect(validateResult(rt).errors || []).toEqual([]);
+
+    // A site without a label: validateSite requires site.load.source_label (1-200 chars), so runAnalysis rejects it
+    // before compose; the normalizer that fills result.labels maps every no-label input to null.
+    const b = loadSampleSite('bayview-clinic');
+    delete b.site.load.source_label;
+    const rb = runAnalysis(b.site, b.design, b.assumptions, { include_hourly: false });
+    expect(rb.ok).toBe(false);
+    expect(rb.labels).toBeUndefined();
+    for (const raw of [undefined, null, '', '   ', 42, {}]) expect(loadSourceLabel(raw)).toBe(null);
+    expect(loadSourceLabel('  ComStock  ')).toBe('ComStock');
+    expect(loadSourceLabel('x'.repeat(250))).toHaveLength(LOAD_SOURCE_LABEL_MAX);
   });
 });

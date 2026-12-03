@@ -257,7 +257,7 @@ export default function Study() {
           {select('loadSource', 'Load source', [['sample', 'Use the sample interval data'], ['csv', 'Upload my own hourly CSV']])}
           {form.loadSource === 'csv' ? (
             <>
-              {select('csvTier', 'How would you describe this data?', [['L1', 'L1: utility interval data'], ['L2', 'L2: metered or sub-metered data']], { hint: 'Your label. Anything that is not hourly interval data is not accepted in v1.' })}
+              {select('csvTier', 'How would you describe this data?', [['L1', 'L1: utility interval data'], ['L2', 'L2: metered or sub-metered data'], ['modelled', 'Modelled data (e.g. ComStock or other simulation)']], { hint: 'Your label. Anything that is not hourly interval data is not accepted in v1.' })}
               <CsvUpload onParsed={setCsv} />
             </>
           ) : null}

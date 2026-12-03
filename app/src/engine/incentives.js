@@ -211,7 +211,13 @@ export function computeItc({ capex_lines, itc, pv_kwac, bess_kw, elective_pay })
     out[tech] = { basis_usd: basis[tech], rate: r.rate, amount_usd: basis[tech] * r.rate, reasons: r.reasons, eligible: r.eligible, reason: r.reason, applied_deadline: r.applied_deadline };
     for (const x of r.warnings) warnings.push(x);
   }
-  const deadline_banner = out.solar.basis_usd > 0 && out.solar.rate > 0;
+  // F-1 / v1-feedback #1: the banner is independent of the rate. A FEOC block (or missing PWA) can be cured; the Dec 31 2027
+  // placed-in-service line cannot, so it is shown whenever solar has a basis and construction began after 2026-07-04, or the
+  // begin-construction date is missing/invalid (continuity path not established). BOC on or before 2026-07-04 ⇒ no banner
+  // (4-year continuity safe harbor path; ITC_SOLAR_BOC_CONFIRM covers it) [S26 H][S27 H].
+  const boc = flags.begin_construction;
+  const bocKnown = isIso(boc);
+  const deadline_banner = out.solar.basis_usd > 0 && (!bocKnown || boc > ITC_DATES.solar_boc_deadline);
   if (deadline_banner) warnings.push(w('ITC_SOLAR_DEADLINE_BANNER', 'warn', SOLAR_DEADLINE_BANNER, 'finance.itc.deadline_banner'));
   if (out.solar.amount_usd > 0 || out.storage.amount_usd > 0) {
     warnings.push(w('ITC_NOT_TAX_ADVICE', 'info', TAX_DISCLAIMER, 'finance.itc.total_usd'));

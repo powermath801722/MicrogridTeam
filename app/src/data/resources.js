@@ -73,6 +73,15 @@ export const STANDARDS = [
   { id: "S33", name: "GHG Protocol Scope 2 Guidance", status: "H", url: "https://ghgprotocol.org/scope-2-guidance", used_for: "Location-based versus market-based accounting" },
 ];
 
+// Sources cited by defaults or the engine that are not listed in the tables above (status copied from docs/sources.md).
+const EXTRA_SOURCE_STATUS = { S18: 'M' }; // S18 Lazard LCOE+ (discount-rate default)
+
+/** S## -> 'H'|'M'|'V' for every source a default can cite, so assumptions tables never show "not shown" (v1-feedback #12). */
+export const SOURCE_STATUS_ALL = Object.freeze({
+  ...Object.fromEntries([...DATA_SOURCES, ...STANDARDS].map((s) => [s.id, s.status])),
+  ...EXTRA_SOURCE_STATUS,
+});
+
 export const PROJECT_LINKS = [
   { label: 'Project repository', url: 'https://github.com/powermath801722/MicrogridTeam' },
   { label: 'Course guide', url: 'https://claude.ai/artifact/NTCut33EUofio3qY7ZNCXQ' },

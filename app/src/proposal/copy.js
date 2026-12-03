@@ -7,26 +7,23 @@ import {
 import {
   DISCLAIMER as DISCLAIMER_TEXT, QUALIFIED_REVIEWERS, SCREENING_BANNER, DEMAND_UPPER_BOUND_NOTE,
   SURVIVAL_CAVEATS, SURVIVAL_CAVEAT_FALLBACK, GENSET_RELIABILITY_CAVEAT, MARKET_BASED_NOTES, MARKET_BASED_FALLBACK,
-  ITC_ADVISER_CAVEAT, SOLAR_ITC_DEADLINE, FEOC_NOT_ATTESTED_NOTE, FEOC_ATTESTED_NOTE, SYNTHETIC_NOTE,
-  PERMIT_AHJ_NOTE, ENGINEERING_STUDIES_REQUIRED, ENGINEERING_STUDIES_LIST, GENSET_DEPENDENT_NOTE, GENSET_DEPENDENT_UNKNOWN_NOTE,
+  ITC_ADVISER_CAVEAT, SOLAR_ITC_DEADLINE, FEOC_NOT_ATTESTED_NOTE, FEOC_ATTESTED_NOTE,
+  PERMIT_AHJ_NOTE, GENSET_DEPENDENT_NOTE, GENSET_DEPENDENT_UNKNOWN_NOTE,
   PV_ONLY_OUTAGE_NOTE, NOT_GRID_FORMING_NOTE, TRANSITION_NOTES, BESS_LISTING_NOTE, BESS_OUTDOOR_FIRE_NOTE, BESS_INDOOR_FIRE_NOTE,
   EXPORT_INTERCONNECTION_NOTE, SOLAR_DEADLINE_DENIED, SOLAR_DEADLINE_BINDING, TAX_STATUS_NOTES, PV_PROFILE_MONEY_CAVEAT,
   UPPER_BOUND_PROPAGATES_NOTE, LCOE_LABEL, LCOE_DEFINITION, ITC_RATE_TEXT, WARNING_TEXT, STAMP_PREFIX,
   WARNINGS_HEADING, WARNINGS_INTRO, WARNINGS_EMPTY, PAYBACK_NO_OUTLAY, NET_REDUCTION_BASIS, SALVAGE_LEAD, SALVAGE_CAVEAT,
-  GENSET_REMOVED_LEAD, TANK_WARNING_CODE,
+  GENSET_REMOVED_LEAD, TANK_WARNING_CODE, SOLAR_DEADLINE_AFTER_BOC, COST_BASIS_LABEL, COST_BASIS_NOTE, DATA_TIER_TEXT, DATA_TIER_FALLBACK, EXEC_SURVIVAL_POINTER,
+  ENGINEERING_STUDIES, OUTAGE_CAP_SUFFIX,
 } from '../content/disclaimers.js';
 import { LABELS } from '../content/ui.js';
 import { scanBanned } from '../content/banned.js';
+import { ITC_DATES } from '../engine/incentives.js';
+import { MAX_OUTAGE_H } from '../engine/outage.js';
 
 export const SECTION_IDS = ['cover', 'executive_summary', 'site_and_load', 'recommended_system', 'resilience', 'economics',
   'incentives', 'emissions', 'codes_and_standards', 'bess_fire_safety', 'assumptions_and_sources', 'next_steps'];
 export const DISCLAIMER = DISCLAIMER_TEXT;
-
-const TIER_TEXT = Object.freeze({
-  L1: 'utility interval data (tier L1)',
-  L2: 'submetered data (tier L2)',
-  synthetic: 'a sample or modelled load profile, not this facility\'s own meter data',
-});
 
 const ITC_REASON_TEXT = Object.freeze({
   MISSING_DATES: 'the construction start date or placed-in-service date is missing',
@@ -75,6 +72,16 @@ const fmtLbMwh = (v) => `${fmtNum(v, 1)} lb CO2e per MWh`;
 export function buildProposalCopy(result, assumptions) {
   const tier = result.labels.load_tier;
   const screening = result.labels.screening === true;
+  const baseTier = DATA_TIER_TEXT[tier] ?? DATA_TIER_FALLBACK;
+  const srcLabel = result.labels?.load_source_label ?? result.site?.load?.source_label;
+  const hasSrc = typeof srcLabel === 'string' && srcLabel.trim() !== '';
+  const dataTier = tier === 'modelled'
+    ? {
+      label: hasSrc && /NREL/i.test(srcLabel) ? 'modelled (public NREL data)' : 'modelled (public or simulated data)',
+      note: hasSrc ? `${baseTier.note} Load source: ${srcLabel.trim()}.` : baseTier.note,
+    }
+    : baseTier;
+  const screeningLine = screening || result.site?.synthetic ? SCREENING_BANNER : null;
   const claimOf = (resultKey, caveat, render) => {
     const v = resolveResultKey(result, resultKey);
     return { text: render(v), resultKey, dataTier: tier, caveat: caveat ?? null };
@@ -103,45 +110,43 @@ export function buildProposalCopy(result, assumptions) {
   const taxStatus = assumptions?.tax_status ?? result.assumptions?.tax_status;
   const gensetDependent = result.outage?.genset_dependent === true;
   const noGenFraction = result.outage?.fraction_survived_without_genset;
+  const n1Shown = hasGenset && typeof noGenFraction === 'number';
   const outdoor = resolveResultKey(result, 'design.bess.siting') !== 'indoor';
   const hasBess = Number(resolveResultKey(result, 'design.bess.kw')) > 0;
   const hasPv = Number(resolveResultKey(result, 'design.pv.kwdc')) > 0;
-  const screeningNote = screening ? [SCREENING_BANNER] : [];
   const sections = [];
   const add = (id, heading, paragraphs, claims) => sections.push({ id, heading, paragraphs, claims });
 
   add('cover', 'Microgrid feasibility study',
     ['An estimated feasibility study for a solar, battery and generator microgrid. Figures are estimates from a simulation of this site, not quotes or commitments.',
-      ...(result.site.synthetic ? [SYNTHETIC_NOTE] : []), ...screeningNote, ...stamp],
+      ...stamp],
     []);
 
   const esClaims = [
-    usd('finance.capex_total_usd', 'Estimated installed cost before incentives', capexCav),
+    usd('finance.capex_total_usd', COST_BASIS_LABEL, capexCav),
     usd('annual.bill_savings_usd', 'Estimated first-year utility bill savings',
       joinCav(demandPositive ? DEMAND_UPPER_BOUND_NOTE : null, pvMoney)),
     usd('finance.npv_usd', 'Estimated net present value over the study horizon', npvCav),
     claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), paybackText),
   ];
   if (hasBess || hasGenset) {
-    esClaims.push(claimOf('outage.fraction_survived', survivalCaveat, (v) =>
+    esClaims.push(claimOf('outage.fraction_survived', EXEC_SURVIVAL_POINTER, (v) =>
       `Estimated share of simulated outage start times in which critical load is served for the full outage: ${formatPct(v)}`));
-    if (gensetDependent && typeof noGenFraction === 'number') {
-      esClaims.push(claimOf('outage.fraction_survived_without_genset', GENSET_DEPENDENT_NOTE, (v) =>
-        `Estimated share of start times fully served if the generator does not run: ${formatPct(v)}`));
+    if (n1Shown) {
+      esClaims.push(claimOf('outage.fraction_survived_without_genset', joinCav(gensetDependent ? GENSET_DEPENDENT_NOTE : null, EXEC_SURVIVAL_POINTER), (v) =>
+        `Estimated share of start times fully served if the generator does not run (single-failure check): ${formatPct(v)}`));
     }
   }
   add('executive_summary', 'Executive summary',
     ['This summary gives estimated results from an hourly simulation. Savings and returns depend on the assumptions listed later in this document.',
       ...(gensetDependent ? [noGenFraction == null ? GENSET_DEPENDENT_UNKNOWN_NOTE : GENSET_DEPENDENT_NOTE] : []),
-      ...screeningNote, ...stamp, ENGINEERING_STUDIES_REQUIRED],
+      ...stamp],
     esClaims);
 
   add('site_and_load', 'Site and load data',
-    [`The study uses ${TIER_TEXT[tier] ?? 'screening-level load data'}.`,
-      ...(screening ? [SCREENING_BANNER, 'Obtain utility interval data before relying on any peak, savings or resilience figure.'] : []),
+    [...(screening ? ['Obtain utility interval data before relying on any peak, savings or resilience figure.'] : []),
       'Critical load is the part of the site that must stay powered in an outage; only critical load is served while islanded.'],
     [
-      claimOf('labels.load_tier', null, () => `Load data tier: ${tier}`),
       kwh('annual.load_kwh', 'Estimated annual site load'),
       kw('annual.peak_kw', 'Estimated peak demand'),
       kwh('annual.critical_kwh', 'Estimated annual critical load'),
@@ -160,9 +165,10 @@ export function buildProposalCopy(result, assumptions) {
   if (present.has('EXISTING_GENSET_REMOVED')) {
     sysClaims.push(claimOf('design.genset.rated_kw', warnCav('EXISTING_GENSET_REMOVED'), (v) => `${GENSET_REMOVED_LEAD}: ${formatKw(v)}`));
   }
-  sysClaims.push(usd('finance.capex_total_usd', 'Estimated installed cost before incentives', capexCav));
+  sysClaims.push(usd('finance.capex_total_usd', COST_BASIS_LABEL, capexCav));
   add('recommended_system', 'Recommended system',
     ['The system below is the design that was simulated. It is a screening-level concept, not a stamped design.',
+      COST_BASIS_NOTE,
       ...(hasGenset ? ['The generator is treated as emergency-only unless the study states otherwise, and its operation needs air-permit confirmation.'] : [])],
     sysClaims);
 
@@ -175,28 +181,30 @@ export function buildProposalCopy(result, assumptions) {
   if (hasBess || hasGenset) resilienceExtras.push(TRANSITION_NOTES[resolveResultKey(result, 'design.transition')] ?? TRANSITION_NOTES.break_before_make);
   const resClaims = [
     claimOf('outage.duration_h', null, (v) => `Outage length evaluated: ${fmtHours(v)}`),
-    claimOf('outage.fraction_survived', survivalCaveat, (v) => `Estimated share of simulated outage start times fully served: ${formatPct(v)}`),
+    claimOf('outage.fraction_survived', null, (v) => `Estimated share of simulated outage start times fully served: ${formatPct(v)}`),
   ];
-  if (gensetDependent && typeof noGenFraction === 'number') {
-    resClaims.push(claimOf('outage.fraction_survived_without_genset', GENSET_DEPENDENT_NOTE, (v) =>
-      `Estimated share of start times fully served without the generator (single point of failure): ${formatPct(v)}`));
+  if (n1Shown) {
+    resClaims.push(claimOf('outage.fraction_survived_without_genset', null, (v) =>
+      `Estimated share of start times fully served without the generator (single-failure check)${gensetDependent ? ', a single point of failure' : ''}: ${formatPct(v)}`));
   }
   add('resilience', 'Resilience',
-    ['Resilience is simulated over a typical weather year. It is an estimate, not a promise of performance in a real outage.',
-      survivalCaveat, ...resilienceExtras, ...(present.has('GENSET_SINGLE_POINT_OF_FAILURE') ? [WARNING_TEXT.GENSET_SINGLE_POINT_OF_FAILURE] : []),
-      ...(present.has('EXISTING_GENSET_REMOVED') ? [WARNING_TEXT.EXISTING_GENSET_REMOVED] : []), ...screeningNote],
+    ['Resilience is estimated by simulating an outage that starts at each hour of the year.',
+      ...resilienceExtras, ...(present.has('GENSET_SINGLE_POINT_OF_FAILURE') && !gensetDependent ? [WARNING_TEXT.GENSET_SINGLE_POINT_OF_FAILURE] : []),
+      ...(present.has('EXISTING_GENSET_REMOVED') ? [WARNING_TEXT.EXISTING_GENSET_REMOVED] : [])],
     [
       ...resClaims,
       claimOf('outage.goal.min_fraction_survived', null, (v) => `Resilience goal: at least ${formatPct(v)} of start times fully served`),
-      claimOf('outage.goal.pass', survivalCaveat, (v) => (v ? 'Result against the goal: meets the goal in this simulation' : 'Result against the goal: does not meet the goal in this simulation')),
-      claimOf('outage.worst_survived_h', survivalCaveat, (v) => `Estimated duration served from the worst start time: ${fmtHours(v)}`),
-      kwh('outage.unserved_critical_kwh_mean', 'Estimated average unserved critical energy per outage', survivalCaveat),
+      claimOf('outage.goal.pass', null, (v) => (v ? 'Result against the goal: meets the goal in this simulation' : 'Result against the goal: does not meet the goal in this simulation')),
+      claimOf('outage.worst_survived_h', null, (v) => (v >= MAX_OUTAGE_H
+        ? `Estimated duration served from the worst start time: at least ${fmtHours(MAX_OUTAGE_H)} ${OUTAGE_CAP_SUFFIX}`
+        : `Estimated duration served from the worst start time: ${fmtHours(v)}`)),
+      kwh('outage.unserved_critical_kwh_mean', 'Estimated average unserved critical energy per outage'),
     ]);
 
   const econClaims = [
     usd('annual.energy_savings_usd', 'Estimated first-year energy savings'),
     usd('annual.demand_savings_usd', 'Estimated first-year demand-charge savings (upper bound)', DEMAND_UPPER_BOUND_NOTE),
-    usd('annual.bill_savings_usd', 'Estimated first-year bill savings', joinCav(pvMoney)),
+    usd('annual.bill_savings_usd', 'Estimated first-year bill savings', joinCav(demandPositive ? DEMAND_UPPER_BOUND_NOTE : null, pvMoney)),
     usd('finance.npv_usd', 'Estimated net present value', npvCav),
     claimOf('finance.irr', joinCav(upper, pvMoney), (v) => (v == null ? `Estimated internal rate of return: ${LABELS.notApplicable}` : `Estimated internal rate of return: ${formatPct(v)}`)),
     claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), paybackText),
@@ -219,7 +227,7 @@ export function buildProposalCopy(result, assumptions) {
       TAX_STATUS_NOTES[taxStatus] ?? TAX_STATUS_NOTES.unstated,
       'Financial figures are not tax advice; a CPA or qualified tax adviser should review them.',
       ...(capexCav ? [`Capital-cost caution: ${capexCav}`] : []),
-      ...screeningNote, ...stamp],
+      ...stamp],
     econClaims);
 
   const itc = result.finance.itc;
@@ -230,7 +238,10 @@ export function buildProposalCopy(result, assumptions) {
   const warnCodes = new Set((Array.isArray(result.warnings) ? result.warnings : []).map((w) => w?.code));
   const solarDenied = (itc.solar?.reasons ?? []).some((c) => c === 'SOLAR_DEADLINE_MISSED' || c === 'DEADLINE_MISSED');
   const solarBinding = !solarDenied && (warnCodes.has('ITC_SOLAR_BOC_CONFIRM') || warnCodes.has('ITC_CONTINUITY_SAFE_HARBOR_EXCEEDED'));
-  const solarDeadlineText = solarDenied ? SOLAR_DEADLINE_DENIED : solarBinding ? SOLAR_DEADLINE_BINDING : SOLAR_ITC_DEADLINE;
+  const boc = assumptions?.itc?.begin_construction;
+  const bocAfterCutoff = typeof boc === 'string' && boc > ITC_DATES.solar_boc_deadline;
+  // One fact feeds both the solar claim caveat and the Incentives paragraph (v1-feedback #1).
+  const solarDeadlineText = solarDenied ? SOLAR_DEADLINE_DENIED : solarBinding ? SOLAR_DEADLINE_BINDING : bocAfterCutoff ? SOLAR_DEADLINE_AFTER_BOC : SOLAR_ITC_DEADLINE;
   const rateText = (r) => (r.reasons ?? []).filter(isRateCode).map((c) => ITC_RATE_TEXT[c]).filter(Boolean).join('; ');
   const itcClaim = (tech, label, eligible) => {
     const node = itc[tech];
@@ -245,7 +256,7 @@ export function buildProposalCopy(result, assumptions) {
   const incParas = [
     'Tax-credit eligibility depends on technology, the construction start date, the placed-in-service date and compliance attestations. Confirm with a qualified tax advisor.',
     QUALIFIED_REVIEWERS.tax.statement,
-    ...(hasPv ? [result.finance.itc.deadline_banner ? solarDeadlineText : 'No solar deadline banner applies to the inputs entered; confirm the dates with a qualified tax advisor.'] : []),
+    ...(hasPv ? [solarDeadlineText] : []),
     TAX_STATUS_NOTES[taxStatus] ?? TAX_STATUS_NOTES.unstated,
     assumptions?.itc?.feoc_attested ? FEOC_ATTESTED_NOTE : FEOC_NOT_ATTESTED_NOTE,
     ...(present.has('ITC_ELECTIVE_PAY_DC_VERIFY') ? [WARNING_TEXT.ITC_ELECTIVE_PAY_DC_VERIFY] : []),
@@ -259,24 +270,29 @@ export function buildProposalCopy(result, assumptions) {
     kg('emissions.location_based.before_kg_co2e', 'Location-based electricity emissions before the project', `Method: ${em.location_based.method_label}.`),
     kg('emissions.location_based.after_kg_co2e', 'Location-based electricity emissions with the project', `Method: ${em.location_based.method_label}.`),
   ];
+  // v1-feedback #14: all three methods are emitted (location-based, avoided non-baseload, on-site change). The average grid factor is never substituted for avoided.
   if (em.avoided.available) {
+    emClaims.push(claimOf('emissions.avoided.factor_lb_per_mwh', `Method: ${em.avoided.method_label}.`,
+      (v) => `Non-baseload grid factor used (${em.subregion}, ${em.egrid_edition}): ${fmtLbMwh(v)}`));
     emClaims.push(claimOf('emissions.avoided.avoided_kg_co2e', `Method: ${em.avoided.method_label}. A simple estimate; hourly marginal data is planned for a later version.`,
       (v) => `Estimated avoided emissions (non-baseload method): ${formatTonnes(v)} CO2e per year`));
-    if (resolveResultKey(result, 'emissions.onsite_delta_kg_co2') !== undefined) {
-      emClaims.push(kg('emissions.onsite_before_kg_co2', 'Estimated on-site generator combustion before the project (year one, including test runs)', 'Baseline for the change below.'));
-      emClaims.push(kg('emissions.onsite_after_kg_co2', 'Estimated on-site generator combustion with the project (year one, including test runs)'));
-      emClaims.push(kg('emissions.onsite_delta_kg_co2', 'Estimated change in on-site generator combustion', 'Only this change is subtracted from avoided emissions.'));
-    } else {
-      emClaims.push(kg('emissions.onsite_combustion_kg_co2', 'Estimated on-site generator combustion (year one, including test runs)', 'Subtracted from avoided emissions.'));
-    }
-    emClaims.push(claimOf('emissions.net_reduction_kg_co2e', `Method: ${em.avoided.method_label}, ${NET_REDUCTION_BASIS}.`,
-      (v) => (v == null ? `Estimated net reduction: ${LABELS.notAvailable}` : `Estimated net reduction, ${NET_REDUCTION_BASIS}: ${formatTonnes(v)} CO2e per year`)));
   } else {
     emClaims.push(claimOf('emissions.avoided.available', 'The average grid factor is never substituted for an avoided-emissions estimate.',
       () => `Estimated avoided emissions: ${LABELS.notAvailable} for this subregion`));
   }
+  if (resolveResultKey(result, 'emissions.onsite_delta_kg_co2') !== undefined) {
+    emClaims.push(kg('emissions.onsite_before_kg_co2', 'Estimated on-site generator combustion before the project (year one, including test runs)', 'Baseline for the change below.'));
+    emClaims.push(kg('emissions.onsite_after_kg_co2', 'Estimated on-site generator combustion with the project (year one, including test runs)'));
+    emClaims.push(kg('emissions.onsite_delta_kg_co2', 'Estimated change in on-site generator combustion', em.avoided.available ? 'Only this change is subtracted from avoided emissions.' : null));
+  } else if (resolveResultKey(result, 'emissions.onsite_combustion_kg_co2') !== undefined) {
+    emClaims.push(kg('emissions.onsite_combustion_kg_co2', 'Estimated on-site generator combustion (year one, including test runs)', em.avoided.available ? 'Subtracted from avoided emissions.' : null));
+  }
+  if (em.avoided.available) {
+    emClaims.push(claimOf('emissions.net_reduction_kg_co2e', `Method: ${em.avoided.method_label}, ${NET_REDUCTION_BASIS}.`,
+      (v) => (v == null ? `Estimated net reduction: ${LABELS.notAvailable}` : `Estimated net reduction, ${NET_REDUCTION_BASIS}: ${formatTonnes(v)} CO2e per year`)));
+  }
   add('emissions', 'Emissions',
-    ['Two methods are reported and labelled separately: location-based (eGRID total output) and estimated avoided (eGRID non-baseload), the latter net of on-site generator combustion.',
+    ['Three figures are reported and labelled separately: location-based (eGRID total output), estimated avoided (eGRID non-baseload), and the change in on-site generator combustion, which is netted against the avoided figure.',
       'The location-based figure describes the average grid and is not an avoided-emissions figure.',
       MARKET_BASED_NOTES[em.market_based_note_key] ?? MARKET_BASED_FALLBACK],
     emClaims);
@@ -289,7 +305,7 @@ export function buildProposalCopy(result, assumptions) {
       ...(present.has('ISOLATION_DEVICE_IN_CONTROLS') ? [WARNING_TEXT.ISOLATION_DEVICE_IN_CONTROLS] : []),
       QUALIFIED_REVIEWERS.utility.statement,
       ...(hasPv || hasBess ? [EXPORT_INTERCONNECTION_NOTE] : []),
-      QUALIFIED_REVIEWERS.engineering.statement, ENGINEERING_STUDIES_LIST],
+      QUALIFIED_REVIEWERS.engineering.statement],
     []);
 
   if (hasBess) {
@@ -297,21 +313,27 @@ export function buildProposalCopy(result, assumptions) {
       [outdoor ? BESS_OUTDOOR_FIRE_NOTE : BESS_INDOOR_FIRE_NOTE, BESS_LISTING_NOTE,
         ...(present.has('BESS_FIRE_SCOPE_IN_QUOTE') ? [WARNING_TEXT.BESS_FIRE_SCOPE_IN_QUOTE] : []),
         QUALIFIED_REVIEWERS.ahj.statement],
-      outdoor ? [] : [usd('finance.capex_total_usd', 'Estimated installed cost before incentives, including the battery fire-protection line', capexCav)]);
+      outdoor ? [] : [usd('finance.capex_total_usd', `${COST_BASIS_LABEL}, including the battery fire-protection line`, capexCav)]);
   }
 
   add('assumptions_and_sources', 'Assumptions and sources',
     ['Every assumption used, with its unit and source, is listed in the assumptions table. Sources marked H are primary and checked; M are secondary; V are unverified.',
-      `Load-data tier: ${TIER_TEXT[tier] ?? 'screening-level'}. Solar profile: ${result.labels.pv_source_label}.`],
+      ...(hasPv ? [`Solar profile: ${result.labels.pv_source_label}.`] : [])],
     []);
 
   add('next_steps', 'Next steps',
-    [ENGINEERING_STUDIES_REQUIRED, ENGINEERING_STUDIES_LIST,
-      'Obtain utility interval data if not already used, then request quotes and confirm incentives with a qualified tax advisor.',
+    ['Obtain utility interval data if not already used, then request quotes and confirm incentives with a qualified tax advisor.',
       'Engage a licensed professional engineer for design and protection studies, the authority having jurisdiction for permits, and the utility for interconnection.',
       DISCLAIMER],
     []);
 
   const warnings = { heading: WARNINGS_HEADING, intro: WARNINGS_INTRO, empty: WARNINGS_EMPTY, items: warningItems(result) };
-  return { disclaimer: DISCLAIMER, sections, warnings, coverStamp: stamp };
+  // Contract fields rendered once by the proposal view (v1-feedback #1, 4, 7, 8, 9, 10); none of them is repeated in paragraphs or claims.
+  const sectionCaveats = { resilience: survivalCaveat };
+  const engineeringStudies = ENGINEERING_STUDIES.map((x) => ({ title: x.title, text: x.text }));
+  return {
+    disclaimer: DISCLAIMER, sections, warnings, coverStamp: stamp,
+    dataTier: { label: dataTier.label, note: dataTier.note },
+    screeningLine, sectionCaveats, engineeringStudies, costBasisNote: COST_BASIS_NOTE,
+  };
 }

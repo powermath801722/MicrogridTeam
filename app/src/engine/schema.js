@@ -43,7 +43,7 @@ export const UNITS = Object.freeze([
 export const SOURCE_PATTERN = /^(S\d\d|user|quote)$/;
 
 export const BUILDING_TYPES = Object.freeze(['clinic', 'school', 'water_treatment', 'office', 'warehouse', 'other']);
-export const LOAD_TIERS_V1 = Object.freeze(['L1', 'L2', 'synthetic']);
+export const LOAD_TIERS_V1 = Object.freeze(['L1', 'L2', 'synthetic', 'modelled']);
 export const CRITICAL_MODES = Object.freeze(['percent', 'flat_kw', 'series']);
 export const PERMIT_CLASSES = Object.freeze(['emergency_only', 'non_emergency_tier4']);
 export const FUELS = Object.freeze(['diesel', 'natural_gas']);
@@ -141,6 +141,7 @@ const B = {
   'assumptions.capex.controls_fraction': [0, 1],
   'assumptions.capex.controls_min_usd': [0, 100000000],
   'assumptions.capex.bess_fire_fraction': [0, 0.5],
+  'assumptions.capex.bess_fire_fraction_outdoor': [0, 0.5],
   'assumptions.om.pv_usd_per_kwdc_yr': [0, 500],
   'assumptions.om.bess_fraction_capex_yr': [0, 0.2],
   'assumptions.om.genset_usd_per_kw_yr': [0, 1000],
@@ -195,6 +196,7 @@ const QU = [
   ['assumptions.capex.controls_fraction', 'fraction'],
   ['assumptions.capex.controls_min_usd', 'USD'],
   ['assumptions.capex.bess_fire_fraction', 'fraction'],
+  ['assumptions.capex.bess_fire_fraction_outdoor', 'fraction'],
   ['assumptions.om.pv_usd_per_kwdc_yr', 'USD/kWdc-yr'],
   ['assumptions.om.bess_fraction_capex_yr', 'fraction-of-capex/yr'],
   ['assumptions.om.genset_usd_per_kw_yr', 'USD/kW-yr'],
@@ -209,6 +211,9 @@ const QU = [
 ];
 
 /** path -> { unit, null, int } for every Quantity field, in defaults/provenance order. */
+const OPTIONAL_ASSUMPTION_QUANTITY = 'assumptions.capex.bess_fire_fraction_outdoor';
+const OUTDOOR_FIRE_DEFAULT = Object.freeze({ value: 0.03, unit: 'fraction', source: 'user', note: 'V: low end of the docs/07 §7.1 3 to 8 % range (itself V). Filled by normalizeAssumptions when absent. Replace with a vendor or fire-protection-engineer quote.' });
+
 export const QUANTITY_FIELDS = Object.freeze(
   Object.fromEntries(QU.map(([path, unit, o]) => [path, Object.freeze({ unit, null: !!(o && o.null), int: !!(o && o.int) })])),
 );
@@ -806,7 +811,10 @@ export function validateAssumptions(a) {
     errors.push(vErr('SCHEMA_VERSION', 'assumptions.schema_version', `assumptions.schema_version must be "${SCHEMA_VERSIONS.assumptions}" (got ${show(a.schema_version)}).`));
   }
   for (const path of Object.keys(QUANTITY_FIELDS)) {
-    if (path.startsWith('assumptions.')) quantity(errors, a, path);
+    if (!path.startsWith('assumptions.')) continue;
+    // Back-compat: the outdoor fire fraction is optional (older files lack it); checked only when present.
+    if (path === OPTIONAL_ASSUMPTION_QUANTITY && (a.capex === undefined || !isObj(a.capex) || a.capex.bess_fire_fraction_outdoor == null)) continue;
+    quantity(errors, a, path);
   }
   for (const grp of ['escalation', 'degradation', 'capex', 'om', 'replacements', 'fuel', 'itc', 'macrs', 'resilience_value', 'emissions', 'pricing']) {
     if (!isObj(a[grp])) errors.push(vErr('REQUIRED', `assumptions.${grp}`, `assumptions.${grp} is required.`));
@@ -1037,6 +1045,11 @@ function pickQ(o, keys) {
   return out;
 }
 
+function withOutdoorFire(capex) {
+  if (capex.bess_fire_fraction_outdoor === null) capex.bess_fire_fraction_outdoor = { ...OUTDOOR_FIRE_DEFAULT };
+  return capex;
+}
+
 /** Canonical Assumptions (deep copy, known keys). */
 export function normalizeAssumptions(a) {
   const x = isObj(a) ? a : {};
@@ -1049,7 +1062,7 @@ export function normalizeAssumptions(a) {
     escalation: pickQ(g('escalation'), ['electricity', 'om', 'fuel']),
     degradation: { enabled: g('degradation').enabled === undefined ? true : g('degradation').enabled, ...pickQ(g('degradation'), ['pv_per_yr', 'bess_calendar_per_yr', 'bess_cycle_per_fec', 'bess_replace_soh']) },
     ...pickQ(x, ['pv_density_kwdc_per_m2']),
-    capex: pickQ(g('capex'), ['pv_roof_usd_per_wdc', 'pv_carport_adder_usd_per_wdc', 'bess_usd_per_kwh', 'genset_usd_per_kw', 'controls_fraction', 'controls_min_usd', 'bess_fire_fraction']),
+    capex: withOutdoorFire(pickQ(g('capex'), ['pv_roof_usd_per_wdc', 'pv_carport_adder_usd_per_wdc', 'bess_usd_per_kwh', 'genset_usd_per_kw', 'controls_fraction', 'controls_min_usd', 'bess_fire_fraction', 'bess_fire_fraction_outdoor'])),
     om: pickQ(g('om'), ['pv_usd_per_kwdc_yr', 'bess_fraction_capex_yr', 'genset_usd_per_kw_yr', 'genset_usd_per_kwh']),
     replacements: pickQ(g('replacements'), ['inverter_year', 'inverter_usd_per_wac']),
     fuel: pickQ(g('fuel'), ['diesel_usd_per_gal', 'natural_gas_usd_per_gal_equiv']),

@@ -686,3 +686,127 @@ describe('no real network in this suite', () => {
     expect(g).not.toHaveBeenCalled();
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// v1 -> v2 review (2026-12-03): modelled tier, optional outdoor fire fraction, privacy note, "Prepared for".
+// Threats: tier allow-list bypass (prototype keys, case, markup), unescaped user text in the DOM/PDF,
+// non-finite or out-of-range optional assumption slipping past "checked only when present", privacy note drift.
+// ---------------------------------------------------------------------------------------------
+describe('REG v1-feedback v2 security review', () => {
+  const HOSTILE = '<img src=x onerror=alert(1)>"\'&<script>alert(2)</script>';
+
+  it('REG v1-feedback #13 load tier is allow-listed: only L1, L2, synthetic, modelled; L3/L4, prototype keys, case variants and markup are rejected', async () => {
+    const { validateSite, LOAD_TIERS_V1 } = await import('../src/engine/schema.js');
+    const { describeLoadTier } = await import('../src/engine/load.js');
+    const { loadSampleSite } = await import('../src/data/sample-site/index.js');
+    expect([...LOAD_TIERS_V1].sort()).toEqual(['L1', 'L2', 'modelled', 'synthetic']);
+    const withTier = (t) => { const { site } = loadSampleSite('bayview-clinic'); site.load.tier = t; return validateSite(site); };
+    for (const t of ['L1', 'L2', 'synthetic', 'modelled']) {
+      expect(withTier(t).ok, t).toBe(true);
+      expect(describeLoadTier(t).tier).toBe(t);
+    }
+    const bad = ['L3', 'L4', 'Modelled', 'MODELLED', ' modelled', 'modelled ', 'modeled', 'l1', '', HOSTILE,
+      '__proto__', 'constructor', 'toString', 'hasOwnProperty', null, undefined, 1, {}, ['modelled']];
+    for (const t of bad) {
+      const r = withTier(t);
+      expect(r.ok, `tier ${String(t)}`).toBe(false);
+      expect(r.errors.some((e) => e.path === 'site.load.tier'), `tier ${String(t)} names the field`).toBe(true);
+      // describeLoadTier coerces its key (['modelled'] -> 'modelled'), so the schema allow-list above is the control;
+      // the engine helper is checked for every non-array input (finding F-v2-1, owner pv-resource/engine).
+      if (!Array.isArray(t)) expect(() => describeLoadTier(t), `describeLoadTier(${String(t)})`).toThrow();
+    }
+    // Echoed values are truncated (no unbounded user string in the error) and the error object carries no markup beyond 40 chars.
+    const long = withTier('x'.repeat(5000)).errors.find((e) => e.path === 'site.load.tier');
+    expect(long.message.length).toBeLessThan(300);
+  });
+
+  it('REG v1-feedback #13 the Study CSV tier select offers only allow-listed tiers, and buildInputs output is still validated by the engine', () => {
+    const study = readFileSync(join(SRC, 'pages', 'Study.jsx'), 'utf8');
+    const line = study.split('\n').find((l) => l.includes("select('csvTier'"));
+    expect(line).toBeTruthy();
+    const values = [...line.matchAll(/\[\s*'([^']+)',\s*'[^']*'\s*\]/g)].map((m) => m[1]);
+    expect(values.sort()).toEqual(['L1', 'L2', 'modelled']);
+    const index = readFileSync(join(SRC, 'engine', 'index.js'), 'utf8');
+    expect((index.match(/validateAll\(site, design, assumptions\)/g) || []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('REG v1-feedback #13 a hostile tier string renders as escaped text in the tier banner (no element injection)', async () => {
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { default: LoadTierBanner, MODELLED_TIER_TEXT } = await import('../src/components/LoadTierBanner.jsx');
+    const html = renderToStaticMarkup(React.createElement(LoadTierBanner, { tier: HOSTILE, synthetic: false }));
+    expect(html).not.toMatch(/<img|<script/i);
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    const ok = renderToStaticMarkup(React.createElement(LoadTierBanner, { tier: 'modelled', synthetic: false }));
+    expect(ok).toContain('Load data tier: Modelled.');
+    expect(ok).toContain(MODELLED_TIER_TEXT);
+    expect(ok).toContain('mg-banner-warn'); // modelled is a screening tier
+  });
+
+  it('REG v1-feedback #13 input bounds are unchanged by the v2 changes (CSV size/rows, text, load kW)', () => {
+    expect(CSV_MAX_BYTES).toBe(10 * 1024 * 1024);
+    expect(CSV_MAX_ROWS).toBe(366 * 96); // a leap year of 15-minute rows; ingest/ is untouched by v2
+    expect(TEXT_MAX_CHARS).toBe(200);
+    expect(BOUNDS['site.load.hourly_kw']).toEqual({ min: 0, max: 100000 });
+    expect(BOUNDS['site.critical.hourly_kw']).toEqual({ min: 0, max: 100000 });
+    expect(BOUNDS['assumptions.capex.bess_fire_fraction']).toEqual({ min: 0, max: 0.5 });
+  });
+
+  it('REG v1-feedback #3 bess_fire_fraction_outdoor: bounded [0, 0.5] when present; NaN, Infinity, strings, bare numbers and wrong units rejected', async () => {
+    const { validateAssumptions } = await import('../src/engine/schema.js');
+    const { makeDefaultAssumptions } = await import('../src/data/defaults.js');
+    const P = 'assumptions.capex.bess_fire_fraction_outdoor';
+    expect(BOUNDS[P]).toEqual({ min: 0, max: 0.5 });
+    expect(QUANTITY_FIELDS[P]).toMatchObject({ unit: 'fraction' });
+    const run = (v) => { const a = makeDefaultAssumptions(); a.capex.bess_fire_fraction_outdoor = v; return validateAssumptions(a); };
+    const q = (value, extra = {}) => ({ value, unit: 'fraction', source: 'user', ...extra });
+    for (const v of [0, 0.03, 0.5]) expect(run(q(v)).ok, `value ${v}`).toBe(true);
+    const bad = [q(-0.0001), q(0.5001), q(1), q(3), q(NaN), q(Infinity), q(-Infinity), q('0.03'), q(1e999), q(null), q(true),
+      q(0.03, { unit: 'percent' }), q(0.03, { unit: 'USD' }), q(0.03, { source: 'llm' }), q(0.03, { source: HOSTILE }),
+      0.03, '0.03', NaN, [], {}];
+    for (const v of bad) {
+      const r = run(v);
+      expect(r.ok, `rejects ${JSON.stringify(v)}`).toBe(false);
+      expect(r.errors.some((e) => e.path.startsWith(P)), `error names ${P}`).toBe(true);
+    }
+    // Absent (older files) is allowed and normalised to the default; explicit null is treated as absent.
+    const a = makeDefaultAssumptions(); delete a.capex.bess_fire_fraction_outdoor;
+    expect(validateAssumptions(a).ok).toBe(true);
+    expect(run(null).ok).toBe(true);
+  });
+
+  it('REG v1-feedback #15 the privacy note text is unchanged and rendered once, in the site footer', () => {
+    const resources = readFileSync(join(SRC, 'data', 'resources.js'), 'utf8');
+    expect(resources).toContain("'Your site data and uploaded interval files are processed in this browser and are not sent to a server. ' +");
+    expect(resources).toContain("'Only the optional Q&A question, and, if you opt in, the location and system fields for a live solar profile, leave the browser. ' +");
+    expect(resources).toContain("'Treat any interval data as sensitive: it can reveal when a building is occupied.';");
+    const layout = readFileSync(join(SRC, 'components', 'Layout.jsx'), 'utf8');
+    const footer = layout.slice(layout.indexOf('export function Footer'));
+    expect(footer).toMatch(/<footer[\s\S]*\{PRIVACY_NOTE\}[\s\S]*<\/footer>/);
+    // Not duplicated on the Resources page (it is in the footer on every page).
+    expect(readFileSync(join(SRC, 'pages', 'Resources.jsx'), 'utf8')).not.toContain('PRIVACY_NOTE');
+  });
+
+  it('REG v1-feedback #11 "Prepared for" is length-bounded (200), control characters stripped, and rendered as escaped text on the proposal/PDF', async () => {
+    const { sanitizeBranding } = await import('../src/proposal/branding.js');
+    expect(sanitizeBranding({ prepared_for: 'A'.repeat(5000) }).prepared_for).toHaveLength(TEXT_MAX_CHARS);
+    expect(sanitizeBranding({ prepared_for: 'a\u0000b\u001fc\u007fd' }).prepared_for).toBe('a b c d');
+    expect(sanitizeBranding({ prepared_for: { toString: () => 'x' } }).prepared_for).toBe('');
+    const page = readFileSync(join(SRC, 'pages', 'ProposalPage.jsx'), 'utf8');
+    expect(page).toMatch(/label="Prepared for">[^\n]*maxLength=\{200\}/);
+    expect(page).toMatch(/prepared_for: ''/); // never defaults to the site name
+
+    const React = (await import('react')).default;
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { default: Proposal } = await import('../src/proposal/Proposal.jsx');
+    const { makeFixtureResult } = await import('../src/content/fixture-result.js');
+    const branding = { company_name: HOSTILE, prepared_for: HOSTILE + 'B'.repeat(1000), accent_color: '#1f5fbf', logo_data_url: null, date_iso: '2026-12-03' };
+    const html = renderToStaticMarkup(React.createElement(Proposal, { result: makeFixtureResult({ tier: 'modelled' }), assumptions: { itc: { feoc_attested: false } }, branding }));
+    expect(html).not.toMatch(/<img src=x|<script/i);
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).not.toContain('B'.repeat(201));
+    // Empty value renders a neutral placeholder, never the site name.
+    const empty = renderToStaticMarkup(React.createElement(Proposal, { result: makeFixtureResult(), assumptions: { itc: { feoc_attested: false } }, branding: { ...branding, company_name: '', prepared_for: '' } }));
+    expect(empty).toMatch(/<dt>Prepared for<\/dt><dd>Not specified<\/dd>/);
+  });
+});

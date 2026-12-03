@@ -4,6 +4,7 @@
 // critical split is a user/V assumption) into src/data/sample-site/tampa-outpatient-real.js as
 // hundredths-of-kW integer strings (the CSV has at most 2 decimals, so hundredths are exact and decode with one
 // correctly-rounded division).
+// The load tier (modelled) and source_label are set in index.js, not here; this file only encodes the series.
 // Usage: node src/data/sample-site/build-tampa-real.mjs   (from app/)
 // Owner: data-schema-engineer. Deterministic: same CSV in, same file out.
 import { readFileSync, writeFileSync } from 'node:fs';

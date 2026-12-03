@@ -1,6 +1,6 @@
 # Handoff: MicrogridTeam (course Step 12)
 
-Last updated 2026-12-02. To continue in a new Claude Code chat, paste the prompt in §5.
+Last updated 2026-12-03. To continue in a new Claude Code chat, paste the prompt in §5.
 
 ## 1. Status
 
@@ -9,10 +9,10 @@ Last updated 2026-12-02. To continue in a new Claude Code chat, paste the prompt
 | 12A | Research corpus: 10 topics, 56 sources with H/M/V status, trade-off matrices, sample site | ✅ | `docs/` |
 | 12B | Software-engineering team: 25 agents and 29 skills, generated from one spec with a validator | ✅ | `.claude/`, `knowledge/`, `CLAUDE.md`, `scripts/team/` |
 | 12C | Version 1 of the Microgrid Feasibility Studio, built and reviewed by the team | ✅ release gate green | `app/`, `netlify.toml`, `app/docs/v1-build-report.md` |
-| 12D | Deploy v1, then the feedback round to v2 | 🟡 **v1 live at https://experts21microgrid.netlify.app** (public). Next: the v1 → v2 feedback round | see §2 |
+| 12D | Deploy v1, then the feedback round to v2 | ✅ v1 deployed (public) at https://experts21microgrid.netlify.app. v1 → v2 round done: 15 items fixed and tested, pushed to `main` so Netlify redeploys | `app/docs/v1-feedback.md`, `app/docs/v2-build-report.md`, `app/docs/release-notes.md` (v2.0.0) |
 
 Release gate on `main`, checked on a clean `npm ci`:
-- `npm test`: 49 files, about 1,100 tests pass.
+- `npm test`: 52 files, 1,212 tests pass (v2).
 - `npm run build` passes.
 - `npm run check` passes (secret scan and header check).
 - `npm audit --omit=dev`: 0 vulnerabilities.

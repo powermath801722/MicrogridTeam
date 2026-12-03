@@ -162,6 +162,15 @@ export function runAnalysis(site, design, assumptions, options = {}) {
   }
 }
 
+/** v1-feedback #9 / red-team F-3: the load data's source label, normalized as schema.js does (trimmed string or
+ * null) and capped at LOAD_SOURCE_LABEL_MAX chars, so the proposal can name where modelled data came from. Text only. */
+export const LOAD_SOURCE_LABEL_MAX = 200;
+export function loadSourceLabel(raw) {
+  if (typeof raw !== 'string') return null;
+  const t = raw.trim();
+  return t ? t.slice(0, LOAD_SOURCE_LABEL_MAX) : null;
+}
+
 function compose(site, design, assumptions, options) {
   const include_hourly = options.include_hourly !== false;
   const fast = options.fast === true;
@@ -416,6 +425,7 @@ function compose(site, design, assumptions, options) {
     design: D,
     labels: {
       load_tier: tier.tier, screening: tier.screening, pv_source_label: pv1.source_label,
+      load_source_label: loadSourceLabel(site.load.source_label),
       demand_savings_basis: 'upper bound (perfect foresight)', survival_caveat_key: 'tmy_deterministic_no_genset_failures',
     },
     hourly, monthly, annual, outage,

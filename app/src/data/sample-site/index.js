@@ -43,7 +43,7 @@ function baseSite(meta, load, critical) {
     building: meta.building,
     roof_area_m2: meta.roof_area_m2,
     carport_spaces: meta.carport_spaces,
-    load: { tier: 'synthetic', year: meta.year || 2025, source_label: meta.source_label, hourly_kw: load },
+    load: { tier: meta.tier || 'synthetic', year: meta.year || 2025, source_label: meta.source_label, hourly_kw: load },
     critical: { mode: 'series', percent: null, flat_kw: null, hourly_kw: critical },
     tariff,
     existing_genset: meta.existing_genset,
@@ -84,7 +84,8 @@ const BUILDERS = {
       id: 'tampa-outpatient-real', name: TAMPA_REAL_LABEL, year: 2018, tariff_file: TECO_GSD_TARIFF_FILE,
       location: { lat_deg: 27.95, lon_deg: -82.46, utc_offset_h: -5, egrid_subregion: 'FRCC' },
       building: { type: 'clinic', floor_area_m2: 3716 }, roof_area_m2: 2600, carport_spaces: 60,
-      source_label: 'NREL ComStock 2018 outpatient [S57] modelled, not metered; TECO GSD Jan 2026 [S58]; critical split user/V',
+      tier: 'modelled',
+      source_label: 'Modelled from NREL public data (ComStock) [S57], not metered; TECO GSD Jan 2026 [S58]; critical split user/V',
       existing_genset: { rated_kw: 150, tank_gal: 500, fuel: 'diesel', permit_class: 'emergency_only', install_year: 2009 },
       duration_h: 72, pv_profile_id: 'fl-tampa-tmy',
     }, decodeHundredths(TAMPA_REAL_SITE_HUNDREDTHS), decodeHundredths(TAMPA_REAL_CRITICAL_HUNDREDTHS));

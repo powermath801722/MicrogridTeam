@@ -10,7 +10,8 @@ import * as UI from './ui.js';
 import { GLOSSARY } from './glossary.js';
 
 const ASSUME = { itc: { feoc_attested: false } };
-const allText = (c) => [c.disclaimer, ...c.sections.flatMap((s) => [s.heading, ...s.paragraphs, ...s.claims.flatMap((x) => [x.text, x.caveat ?? ''])])].join('\n');
+const allText = (c) => [c.disclaimer, ...c.sections.flatMap((s) => [s.heading, ...s.paragraphs, ...s.claims.flatMap((x) => [x.text, x.caveat ?? ''])]),
+  c.dataTier.label, c.dataTier.note, c.screeningLine ?? '', ...Object.values(c.sectionCaveats), c.costBasisNote, ...c.engineeringStudies.flatMap((x) => [x.title, x.text])].join('\n');
 const variants = {
   base: makeFixtureResult(),
   synthetic: makeFixtureResult({ tier: 'synthetic' }),
@@ -61,7 +62,8 @@ describe('claims', () => {
     const c = buildProposalCopy(variants.base, ASSUME);
     const claims = c.sections.flatMap((s) => s.claims);
     const by = (k) => claims.filter((x) => x.resultKey === k);
-    for (const x of by('outage.fraction_survived')) { expect(x.caveat).toMatch(/typical weather year/); expect(x.caveat).toMatch(/fail to start|fail-to-start/); }
+    expect(c.sectionCaveats.resilience).toMatch(/typical weather year/); expect(c.sectionCaveats.resilience).toMatch(/fail to start|fail-to-start/);
+    for (const x of by('outage.fraction_survived')) expect(x.caveat === null || /see Resilience/.test(x.caveat)).toBe(true);
     for (const x of by('annual.demand_savings_usd')) expect(x.caveat).toMatch(/Upper bound/);
     for (const x of by('finance.itc.solar.amount_usd')) { expect(x.caveat).toMatch(/qualified tax advisor/); expect(x.caveat).toMatch(/December 31, 2027/); }
     for (const x of by('finance.itc.storage.amount_usd')) expect(x.caveat).toMatch(/qualified tax advisor/);
@@ -140,9 +142,10 @@ describe('conditional language', () => {
   it('screening banner shows for L3 and synthetic, not for L1/L2', () => {
     expect(allText(buildProposalCopy(variants.l3, ASSUME))).toContain(D.SCREENING_BANNER);
     expect(allText(buildProposalCopy(variants.synthetic, ASSUME))).toContain(D.SCREENING_BANNER);
-    expect(allText(buildProposalCopy(variants.synthetic, ASSUME))).toContain(D.SYNTHETIC_NOTE);
+    expect(allText(buildProposalCopy(variants.synthetic, ASSUME))).toContain(buildProposalCopy(variants.synthetic, ASSUME).dataTier.note);
     expect(allText(buildProposalCopy(variants.base, ASSUME))).not.toContain(D.SCREENING_BANNER);
     expect(allText(buildProposalCopy(variants.l2, ASSUME))).not.toContain(D.SCREENING_BANNER);
+    expect(buildProposalCopy(variants.base, ASSUME).screeningLine).toBeNull();
   });
   it('resilience is simulated, not promised, with the generator reliability caveat', () => {
     const t = allText(buildProposalCopy(variants.base, ASSUME));
@@ -228,9 +231,10 @@ describe('REG fix round v1', () => {
     const c = build(makeFixtureResult(), ASSUME);
     const cl = claimsOf(c).filter((x) => x.resultKey === 'outage.fraction_survived_without_genset');
     expect(cl.length).toBe(2); expect(cl[0].text).toMatch(/43\.2%/); expect(cl[0].caveat).toMatch(/single point of failure/);
+    expect(cl[1].text).toMatch(/single point of failure/);
     expect(secText(c, 'resilience')).toMatch(/single point of failure/);
     const nd = build(makeFixtureResult({ gensetDependent: false }), ASSUME);
-    expect(claimsOf(nd).some((x) => x.resultKey === 'outage.fraction_survived_without_genset')).toBe(false);
+    expect(claimsOf(nd).filter((x) => x.resultKey === 'outage.fraction_survived_without_genset').every((x) => !/single point of failure/.test(x.caveat ?? ''))).toBe(true); // v1-feedback #6: shown whenever a generator exists
     const r = makeFixtureResult(); r.outage.fraction_survived_without_genset = null;
     expect(secText(build(r, ASSUME), 'resilience')).toMatch(/not evaluated/);
   });
@@ -267,10 +271,10 @@ describe('REG fix round v1', () => {
       const t = secText(build(makeFixtureResult({ indoor }), ASSUME), 'bess_fire_safety');
       expect(t).toMatch(/UL 9540/); expect(t).toMatch(/UL 9540A \(sixth edition/); expect(t).toMatch(/NFPA 855 \(2026 edition assumed\)/);
     }
-    expect(secText(build(makeFixtureResult(), ASSUME), 'bess_fire_safety')).toMatch(/vendor quote or priced separately/);
+    expect(secText(build(makeFixtureResult(), ASSUME), 'bess_fire_safety')).toMatch(/quote or priced separately/);
   });
   it('REG Grace-F-03 lists the required studies', () => {
-    const t = secText(build(makeFixtureResult(), ASSUME), 'next_steps');
+    const t = allText(build(makeFixtureResult(), ASSUME)).toLowerCase();
     for (const w of ['protection coordination', 'arc-flash', 'short-circuit', 'stability', 'interconnection impact', 'structural']) expect(t).toContain(w);
   });
   it('REG Grace-F-05 PV-only outage explanation', () => {
@@ -355,5 +359,132 @@ describe('REG fix round v1', () => {
     expect(sv.text).toMatch(/assumed residual value of the last battery replacement/i); expect(sv.text).toMatch(/\$12,345/); expect(sv.caveat).toMatch(/\(V\)/);
     expect(claimsOf(build(makeFixtureResult(), ASSUME)).some((x) => x.resultKey === 'finance.salvage_usd')).toBe(false);
     expect(scanBanned(allText(c))).toEqual([]);
+  });
+});
+
+describe('REG v1-feedback round', () => {
+  const count = (hay, needle) => hay.split(needle).length - 1;
+  const textNoCaveats = (c) => c.sections.flatMap((s) => [...s.paragraphs, ...s.claims.flatMap((x) => [x.text, x.caveat ?? ''])]).join('\n');
+
+  it('REG v1-feedback #1 incentives sentence is the binding deadline, never "no banner"', () => {
+    const r = makeFixtureResult(); r.finance.itc.deadline_banner = false;
+    const late = { itc: { feoc_attested: false, begin_construction: '2027-04-01', placed_in_service: '2027-12-01' } };
+    const c = build(r, late);
+    const inc = secText(c, 'incentives');
+    expect(inc).not.toMatch(/No solar deadline banner/);
+    expect(inc).toContain(D.SOLAR_DEADLINE_AFTER_BOC); expect(inc).toMatch(/December 31, 2027/);
+    const solar = claimsOf(c).find((x) => x.resultKey === 'finance.itc.solar.amount_usd');
+    expect(solar.caveat).toContain(D.SOLAR_DEADLINE_AFTER_BOC); // same fact, same sentence as the claim caveat
+    for (const v of Object.values(variants)) expect(allText(build(v, ASSUME))).not.toMatch(/No solar deadline banner/);
+    expect(secText(build(makeFixtureResult({ pv: false }), late), 'incentives')).not.toMatch(/Solar tax credit/);
+  });
+  it('REG v1-feedback #4 cost basis label and note', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    const cap = claimsOf(c).filter((x) => x.resultKey === 'finance.capex_total_usd');
+    expect(cap.length).toBeGreaterThan(0);
+    for (const x of cap) { expect(x.text).toContain('Engine cost basis (used for NPV)'); expect(x.text).not.toMatch(/installed cost before incentives/); }
+    expect(c.costBasisNote).toMatch(/proposed price is the engine cost basis plus contingency and markup/);
+    expect(c.costBasisNote).toMatch(/net present value is calculated from the cost basis, not from the proposed price/);
+  });
+  it('REG v1-feedback #5 worst start at the simulation cap reads "at least"', () => {
+    const r = makeFixtureResult(); r.outage.worst_survived_h = 336;
+    const t = claimsOf(build(r, ASSUME)).find((x) => x.resultKey === 'outage.worst_survived_h').text;
+    expect(t).toContain('at least 336 hours (the longest outage simulated)');
+    const u = claimsOf(build(makeFixtureResult(), ASSUME)).find((x) => x.resultKey === 'outage.worst_survived_h').text;
+    expect(u).not.toMatch(/at least/); expect(u).toMatch(/38\.5 hours/);
+  });
+  it('REG v1-feedback #6 N-1 survival shown whenever a generator exists', () => {
+    const c = build(makeFixtureResult({ gensetDependent: false }), ASSUME);
+    const n1 = claimsOf(c).filter((x) => x.resultKey === 'outage.fraction_survived_without_genset');
+    expect(n1).toHaveLength(2); for (const x of n1) { expect(x.text).toMatch(/43\.2%/); expect(x.text).not.toMatch(/single point of failure/); }
+    const none = build(makeFixtureResult({ genset: false, gensetDependent: false }), ASSUME);
+    expect(claimsOf(none).some((x) => x.resultKey === 'outage.fraction_survived_without_genset')).toBe(false);
+  });
+  it('REG v1-feedback #7 the screening message appears once, as screeningLine', () => {
+    for (const k of ['l3', 'synthetic']) {
+      const c = build(variants[k], ASSUME);
+      expect(c.screeningLine).toBe(D.SCREENING_BANNER);
+      expect(count(textNoCaveats(c), D.SCREENING_BANNER)).toBe(0);
+      for (const id of ['cover', 'executive_summary', 'site_and_load', 'resilience', 'economics']) expect(secText(c, id)).not.toContain(D.SCREENING_BANNER);
+      expect(count(allText(c), D.SCREENING_BANNER)).toBe(1);
+    }
+    expect(build(variants.l2, ASSUME).screeningLine).toBeNull();
+  });
+  it('REG v1-feedback #8 resilience caveat once, in sectionCaveats.resilience', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    expect(c.sectionCaveats.resilience).toMatch(/typical weather year/);
+    expect(count(allText(c), 'typical weather year')).toBe(1);
+    expect(count(allText(c), D.GENSET_RELIABILITY_CAVEAT)).toBe(1);
+    for (const x of c.sections.find((q) => q.id === 'resilience').claims) expect(x.caveat).toBeNull();
+  });
+  it('REG v1-feedback #9 no [synthetic] tag; data tier label shown once', () => {
+    const labels = { L1: /utility interval data \(L1\)/, L2: /submetered data \(L2\)/, modelled: /^modelled \(public or simulated data\)$/, synthetic: /^synthetic sample$/ };
+    for (const [tier, re] of Object.entries(labels)) {
+      const c = build(makeFixtureResult({ tier }), ASSUME);
+      expect(c.dataTier.label).toMatch(re); expect(c.dataTier.note.length).toBeGreaterThan(0);
+      expect(allText(c)).not.toMatch(/\[synthetic\]/i);
+      expect(textNoCaveats(c)).not.toContain(c.dataTier.label); expect(c.sections.flatMap((s) => s.paragraphs).join(" ")).not.toContain(c.dataTier.note);
+      for (const cl of claimsOf(c)) expect(cl.text + (cl.caveat ?? '')).not.toMatch(/\[(synthetic|modelled|L\d)\]/);
+    }
+  });
+  it('REG v1-feedback #10 engineering studies list replaces the bare sentence', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    expect(c.engineeringStudies).toHaveLength(6);
+    expect(c.engineeringStudies.map((x) => x.title.toLowerCase())).toEqual(['protection coordination', 'arc-flash', 'short-circuit', 'stability', 'interconnection impact', 'structural']);
+    for (const x of c.engineeringStudies) { expect(x.text.length).toBeGreaterThan(10); expect(scanBanned(x.text)).toEqual([]); }
+    expect(textNoCaveats(c)).not.toMatch(/Engineering studies still required/);
+    expect(c.sections.find((s) => s.id === 'next_steps').paragraphs.join(' ')).not.toMatch(/Engineering studies still required/);
+  });
+  it('REG v1-feedback #14 emissions claims cover location-based, avoided and on-site change; average never substituted', () => {
+    const keys = (r) => claimsOf(build(r, ASSUME)).filter((x) => /^emissions\./.test(x.resultKey)).map((x) => x.resultKey);
+    const k = keys(makeFixtureResult());
+    for (const need of ['emissions.location_based.before_kg_co2e', 'emissions.location_based.after_kg_co2e', 'emissions.avoided.avoided_kg_co2e',
+      'emissions.avoided.factor_lb_per_mwh', 'emissions.onsite_before_kg_co2', 'emissions.onsite_after_kg_co2', 'emissions.onsite_delta_kg_co2']) expect(k).toContain(need);
+    const na = makeFixtureResult({ avoided: false });
+    const kn = keys(na);
+    expect(kn).toContain('emissions.onsite_delta_kg_co2'); // on-site row still emitted
+    expect(kn).not.toContain('emissions.avoided.avoided_kg_co2e'); expect(kn).not.toContain('emissions.net_reduction_kg_co2e');
+    const t = allText(build(na, ASSUME));
+    expect(t).toMatch(/Estimated avoided emissions: not available/);
+    expect(t).toMatch(/never substituted/);
+    expect(t).not.toMatch(/avoided emissions[^.\n]*: [\d,.]+ t/i);
+  });
+  it('REG v1-feedback red F-3 modelled tier wording is generic and uses the source label when present', () => {
+    const g = build(makeFixtureResult({ tier: 'modelled' }), ASSUME);
+    expect(g.dataTier.label).not.toMatch(/NREL/); expect(g.dataTier.note).not.toMatch(/NREL/);
+    expect(g.dataTier.note).toMatch(/public or simulated data, not metered at this site/);
+    const r = makeFixtureResult({ tier: 'modelled' }); r.labels.load_source_label = 'Modelled from NREL public data (ComStock) [S57], not metered; TECO GSD tariff';
+    const n = build(r, ASSUME).dataTier;
+    expect(n.label).toBe('modelled (public NREL data)'); expect(n.label).not.toMatch(/ComStock|TECO/);
+    expect(n.note).toContain('Load source: Modelled from NREL public data (ComStock) [S57], not metered; TECO GSD tariff.');
+    const e = makeFixtureResult({ tier: 'modelled' }); e.labels.load_source_label = 'EnergyPlus upload';
+    expect(build(e, ASSUME).dataTier.label).toBe('modelled (public or simulated data)');
+    expect(build(e, ASSUME).dataTier.note).toContain('Load source: EnergyPlus upload.');
+  });
+  it('REG v1-feedback red F-4 exec-summary survival claims carry a pointer caveat; Resilience claims stay caveat-free', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    const ex = c.sections.find((s) => s.id === 'executive_summary').claims.filter((x) => /^outage\./.test(x.resultKey));
+    expect(ex.length).toBe(2);
+    for (const x of ex) expect(x.caveat).toContain('Typical weather year; generator failures not modelled; see Resilience.');
+    const rs = c.sections.find((s) => s.id === 'resilience').claims;
+    for (const x of rs) expect(x.caveat).toBeNull();
+    expect(c.sectionCaveats.resilience).toMatch(/typical weather year/);
+  });
+  it('REG v1-feedback red F-5 cost basis note names contingency, markup and the lower NPV at the price', () => {
+    const n = build(makeFixtureResult(), ASSUME).costBasisNote;
+    expect(n).toMatch(/contingency and markup/); expect(n).toMatch(/lower net present value/);
+  });
+  it('REG v1-feedback red F-6 emissions intro does not say two methods', () => {
+    const em = build(makeFixtureResult(), ASSUME).sections.find((s) => s.id === 'emissions').paragraphs.join(' ');
+    expect(em).not.toMatch(/Two methods/); expect(em).toMatch(/Three figures/); expect(em).toMatch(/on-site generator combustion/);
+  });
+  it('REG v1-feedback red F-7 outdoor fire note says an allowance is priced and the quote must confirm scope', () => {
+    const t = secText(build(makeFixtureResult(), ASSUME), 'bess_fire_safety');
+    expect(t).toMatch(/fire-protection allowance/); expect(t).toMatch(/already priced/); expect(t).toMatch(/vendor quote must confirm/);
+  });
+  it('REG v1-feedback red F-10 economics bill savings carries the demand upper-bound note', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    const e = c.sections.find((s) => s.id === 'economics').claims.find((x) => x.resultKey === 'annual.bill_savings_usd');
+    expect(e.caveat).toContain(D.DEMAND_UPPER_BOUND_NOTE);
   });
 });

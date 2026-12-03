@@ -13,12 +13,12 @@ const MAX_LOGO_BYTES = 1024 * 1024;
 const todayIso = () => new Date().toISOString().slice(0, 10); // UI only, never the engine
 
 export default function ProposalPage() {
-  const { result, assumptions, site } = useStudy();
+  const { result, assumptions } = useStudy();
   const [branding, setBranding] = useState(() => ({
     company_name: '',
     logo_data_url: null,
     accent_color: '#1f5fbf',
-    prepared_for: site ? site.name : '',
+    prepared_for: '', // never defaults to the site name (v1-feedback #11)
     date_iso: todayIso(),
   }));
   const [logoError, setLogoError] = useState('');

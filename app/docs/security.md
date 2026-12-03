@@ -224,6 +224,24 @@ Reviewed `BOUNDS` in `src/engine/schema.js` (owner: data-schema-engineer, Sam). 
 
 None of these leak a secret. No high or critical issues were found. `dist/` contains no key names, no key-shaped strings, no sentinel, no docs-index chunk text and no source maps.
 
+## 7a. v2 review (2026-12-03, uncommitted v1 -> v2 working tree)
+
+Scope: the `modelled` load tier (Study CSV path, `studyModel.js`, `schema.js`, `load.js`, `LoadTierBanner.jsx`), the optional `assumptions.capex.bess_fire_fraction_outdoor`, the privacy note moving to the footer only, and "Prepared for" on the proposal/PDF. Tests: `REG v1-feedback v2 security review` block in `tests/security.test.mjs`.
+
+| Check | Result |
+|---|---|
+| Tier allow-list | `LOAD_TIERS_V1` = L1, L2, synthetic, modelled. `validateSite` rejects L3/L4 (`TIER_NOT_SUPPORTED`), case variants, whitespace, `__proto__`/`constructor`/`toString`, markup, non-strings and arrays. The engine runs `validateAll` before any calculation. The Study CSV select offers only L1, L2, modelled |
+| Tier in the DOM | Rendered as React text and a `data-tier` attribute; a markup tier renders escaped |
+| Input bounds | Unchanged: CSV 10 MiB, 35,136 rows, 0–100,000 kW, text 200 chars |
+| Outdoor fire fraction | Optional; when present it is a full Quantity check: unit `fraction`, source pattern, finite, [0, 0.5]. NaN, ±Infinity, strings, bare numbers, wrong unit or source are rejected. Absent or `null` means "use the 0.03 default" (user, V) |
+| Privacy note | Text unchanged; rendered once, in the footer on every page (`Layout.jsx`), and no longer duplicated on Resources. Still accurate against §5 item 1 and does not claim anything about Netlify platform logs |
+| "Prepared for" | `sanitizeBranding` caps at 200 chars and strips control characters; the input has `maxLength={200}`; rendered as React text; the PDF is `window.print()` of the same DOM. Empty shows "Not specified" and never defaults to the site name |
+
+| ID | Severity | File | Owner | Finding | Suggested fix |
+|---|---|---|---|---|---|
+| F-v2-1 | low | `src/engine/load.js` | load-resilience-analyst | `describeLoadTier(['modelled'])` returns the modelled tier because `hasOwnProperty` coerces the key. Not reachable through the app, because `validateSite` rejects non-strings first | Add `typeof tier === 'string'` to the guard |
+| F-v2-2 | info | `src/engine/load.js` | load-resilience-analyst | The `LOAD_TIER` error message interpolates the tier string with no length cap (`schema.js` truncates to 40). It is rendered as text, so this is not an injection | Use `String(tier).slice(0, 40)` |
+
 ## 8. Dependency hygiene (REQ-SEC-05)
 
 - `package.json` pins exact versions, and `package-lock.json` is committed.
