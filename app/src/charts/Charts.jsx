@@ -207,15 +207,15 @@ export function CashFlowChart({ result }) {
     );
     const paybackText = noOutlay ? 'no up-front outlay' : years(payback);
     const hasSalvage = cf.some((x) => Number.isFinite(x.salvage_usd));
-    summary = `Simple payback: ${paybackText}. Cumulative cash flow after year ${N}: ${usd(vals[vals.length - 1])}.`;
+    summary = `Simple payback (NPV at engine cost basis): ${paybackText}. Cumulative cash flow after year ${N}: ${usd(vals[vals.length - 1])}.`;
     table = {
-      caption: 'Cash flow by project year (USD; costs negative, benefits positive)',
+      caption: `Cash flow by project year (USD; costs negative, benefits positive; NPV at engine cost basis)`,
       columns: [{ key: 'year', label: 'Year' }, ...(hasSalvage ? [{ key: 'salvage', label: 'Salvage value', unit: 'USD' }] : []), { key: 'net', label: 'Net cash flow', unit: 'USD' }, { key: 'cum', label: 'Cumulative', unit: 'USD' }],
       rows: cf.map((x) => ({ year: String(x.year), ...(hasSalvage ? { salvage: usd(x.salvage_usd ?? 0) } : {}), net: usd(x.net_usd), cum: usd(x.cumulative_usd) })),
     };
   }
   return (
-    <ChartFrame title="Cumulative cash flow and payback" takeaway="When the project pays back its capital." summary={summary}
+    <ChartFrame title="Cumulative cash flow and payback" takeaway={`When the project pays back its capital (NPV at engine cost basis).`} summary={summary}
       empty={ok ? null : 'Cash flows are not available.'}
       legend={[{ key: 'c', label: 'Cumulative cash flow', color: 'var(--d-grid)', line: true }, { key: 'p', label: 'Payback (diamond marker)', color: 'var(--d-pv)' }]} table={table}>
       {body}
@@ -351,7 +351,7 @@ export function ParetoChart({ sizing }) {
     const ys = linear(0, 1, H - B, T);
     body = (
       <svg {...svgProps}>
-        <Axes xs={xs} ys={ys} xTicks={numTicks(lo - pad, hi + pad, 4, (v) => `${group(v / 1000, 0)}k`)} yTicks={[0, 0.25, 0.5, 0.75, 1].map((v) => ({ v, label: `${v * 100}` }))} xLabel="Net present value (USD)" yLabel="Outage starts survived (%)" />
+        <Axes xs={xs} ys={ys} xTicks={numTicks(lo - pad, hi + pad, 4, (v) => `${group(v / 1000, 0)}k`)} yTicks={[0, 0.25, 0.5, 0.75, 1].map((v) => ({ v, label: `${v * 100}` }))} xLabel="Net present value at engine cost basis (USD)" yLabel="Outage starts survived (%)" />
         {pts.map((p, i) => (p.meets_goal
           ? <circle key={i} cx={xs(p.npv_usd)} cy={ys(p.fraction_survived)} r="5" fill="var(--d-ok)" stroke="var(--d-fg)" />
           : <rect key={i} x={xs(p.npv_usd) - 4.5} y={ys(p.fraction_survived) - 4.5} width="9" height="9" fill="var(--d-warn)" stroke="var(--d-fg)" />))}
@@ -359,13 +359,13 @@ export function ParetoChart({ sizing }) {
     );
     summary = `${pts.length} Pareto candidates of ${sizing.candidates_evaluated} evaluated.`;
     table = {
-      caption: 'Pareto candidates: NPV versus outage survival',
+      caption: `Pareto candidates: NPV versus outage survival (NPV at engine cost basis)`,
       columns: [{ key: 'rank', label: 'Rank' }, { key: 'npv', label: 'NPV', unit: 'USD' }, { key: 'capex', label: 'Capex', unit: 'USD' }, { key: 'surv', label: 'Survival', unit: '%' }, { key: 'goal', label: 'Meets goal' }],
       rows: pts.map((p, i) => ({ rank: String(p.rank ?? i + 1), npv: usd(p.npv_usd), capex: usd(p.capex_usd), surv: group(p.fraction_survived * 100, 1), goal: p.meets_goal ? 'yes' : 'no' })),
     };
   }
   return (
-    <ChartFrame title="NPV versus outage survival (Pareto)" takeaway="Candidate designs that trade value against resilience." summary={summary}
+    <ChartFrame title="NPV versus outage survival (Pareto)" takeaway={`Candidate designs that trade value against resilience (NPV at engine cost basis).`} summary={summary}
       empty={ok ? null : 'No sizing candidates yet. Run the sizing search to see them.'}
       legend={[{ key: 'm', label: 'Meets goal (circle)', color: 'var(--d-ok)' }, { key: 'n', label: 'Misses goal (square)', color: 'var(--d-warn)' }]} table={table}>
       {body}
@@ -381,7 +381,7 @@ export function TopCandidates({ sizing }) {
       <h3 id="mfs-top5">Top candidates by NPV</h3>
       <div className="mfs-table-wrap">
         <table className="mfs-table">
-          <caption>Top {top.length} candidate designs (USD)</caption>
+          <caption>Top {top.length} candidate designs (USD; NPV at engine cost basis)</caption>
           <thead><tr><th scope="col">Rank</th><th scope="col">PV (kWdc)</th><th scope="col">Battery (kWh usable)</th><th scope="col">NPV (USD)</th><th scope="col">Capex (USD)</th><th scope="col">Survival (%)</th><th scope="col">Meets goal</th></tr></thead>
           <tbody>
             {top.map((c, i) => (

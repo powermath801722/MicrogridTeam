@@ -232,7 +232,11 @@ export const SOLAR_DEADLINE_AFTER_BOC =
 /** Item 4: why there are two cost figures. */
 export const COST_BASIS_LABEL = 'Engine cost basis (used for NPV)';
 export const COST_BASIS_NOTE =
-  'The proposed price is the engine cost basis plus contingency and markup. The net present value is calculated from the cost basis, not from the proposed price, so a customer paying the proposed price would see a lower net present value.';
+  'The proposed price is the engine cost basis plus contingency and markup. The headline economics use the proposed price, which is what the customer pays. The net present value at the engine cost basis is shown for reference. Tax-credit and depreciation figures assume the customer\'s tax basis is the price paid; confirm this with a qualified tax adviser.';
+/** D-v2-2: basis labels for customer-facing economics. */
+export const BASIS_PROPOSED = 'at the proposed price (what the customer pays)';
+export const BASIS_ENGINE = 'at the engine cost basis';
+export const NPV_ENGINE_REFERENCE_LEAD = 'Net present value at the engine cost basis (before contingency and markup)';
 
 /** Item 9: the data tier is shown once, as a label and a note. */
 export const DATA_TIER_TEXT = Object.freeze({

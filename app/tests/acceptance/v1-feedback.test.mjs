@@ -79,7 +79,10 @@ describe('v1-feedback acceptance on the real Tampa result', () => {
     expect(page).toContain('Engine cost basis (used for NPV): $1,479,475');
     expect(page).not.toMatch(/installed cost before incentives/i);
     expect(page).toMatch(/proposed price is the engine cost basis plus contingency and markup/i);
-    expect(page).toMatch(/net present value is calculated from the cost basis, not from the proposed price/i);
+    // Superseded by owner decision D-v2-2 (v2.1): headline economics now use the proposed price;
+    // the engine cost-basis NPV is shown for reference.
+    expect(page).toMatch(/headline economics use the proposed price/i);
+    expect(page).toMatch(/net present value at the engine cost basis is shown for reference/i);
     expect(copy.costBasisNote).toMatch(/NPV|net present value/i);
     expect(copy.costBasisNote).toMatch(/contingency/i); // red-team F-5
     expect(result.finance.capex_total_usd).toBeCloseTo(1479475, 0);

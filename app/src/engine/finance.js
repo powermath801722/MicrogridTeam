@@ -656,6 +656,131 @@ export function runFinance(params) {
   };
 }
 
+// ─── customer-position metrics at the proposed price (owner decision D-v2-2) ───────────────────────
+
+/** Extra priced key accepted by financeAtPrice besides CAPEX_LINE_ORDER (pricing.js contingency line). */
+export const PRICED_CONTINGENCY_KEY = 'contingency';
+
+function provenanceValue(result, key) {
+  const p = Array.isArray(result && result.provenance) ? result.provenance.find((e) => e && e.key === key) : null;
+  return p && typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null;
+}
+
+/**
+ * NPV / IRR / paybacks from the customer's position at the PROPOSED PRICE (D-v2-2). Pure, deterministic, no I/O.
+ *
+ * Rebuilds the runFinance cash flows from a finished Result, replacing the engine cost basis with the priced lines
+ * wherever the basis matters, and nothing else:
+ *   * year-0 capex = −Σ price_usd (including an optional 'contingency' line);
+ *   * ITC (year 1) = rate_solar × priced solar basis + rate_storage × priced storage basis, with the SAME rates and
+ *     eligibility as Result.finance.itc (rate 0 stays 0). Lines map to a technology by Result capex_lines[].itc_tech,
+ *     exactly as incentives.computeItc does. 'contingency' is allocated pro rata by price share across the other
+ *     priced lines, so the solar/storage lines carry their share at their own rate;
+ *   * MACRS basis = priced capex − 0.5 × priced ITC [S30 M], as runFinance. macrsSchedule is linear in the basis, so
+ *     the priced schedule is Result.finance.macrs_schedule × (new basis / cost basis), which carries over the bonus
+ *     setting and horizon truncation exactly; the shield delta is effective tax rate × Δdeduction.
+ * Savings, O&M, fuel, replacements and salvage are NOT repriced (they stay on the engine cost basis), and the tax on the
+ * net operating benefit is unchanged, so year t ≥ 1 flows are Result net_usd + ΔITC + tax × Δdeduction.
+ * Discount rate and tax rate come from Result.provenance (assumptions.* Quantities); missing ⇒ EngineError, never a guess.
+ *
+ * @param {object} result  a runAnalysis Result (ok)
+ * @param {{key: string, price_usd: number}[]} priced_lines  keys from CAPEX_LINE_ORDER plus optional 'contingency'
+ * @returns {{basis: 'proposed_price', capex_total_usd: number, itc_usd: number, npv_usd: number, irr: number|null,
+ *   simple_payback_years: number|null, discounted_payback_years: number|null}}
+ * Not tax advice: the ITC basis at the contract price and its eligibility need a qualified tax advisor.
+ */
+export function financeAtPrice(result, priced_lines) {
+  const f = result && result.finance;
+  if (!f || !Array.isArray(f.cashflows) || !Array.isArray(f.capex_lines) || f.cashflows.length < 2) {
+    throw new EngineError('MISSING', 'result.finance', 'financeAtPrice: result.finance with cashflows and capex_lines is required');
+  }
+  if (!Array.isArray(priced_lines)) throw new EngineError('TYPE', 'priced_lines', 'financeAtPrice: priced_lines must be an array');
+
+  // Prices by key; unknown or duplicate keys and bad prices throw.
+  const price = new Map();
+  for (let i = 0; i < priced_lines.length; i++) {
+    const pl = priced_lines[i];
+    const key = pl && pl.key;
+    if (key !== PRICED_CONTINGENCY_KEY && !CAPEX_LINE_ORDER.includes(key)) {
+      throw new EngineError('TYPE', `priced_lines[${i}].key`, `financeAtPrice: unknown priced line key '${key}'`);
+    }
+    if (price.has(key)) throw new EngineError('CONSTRAINT', `priced_lines[${i}].key`, `financeAtPrice: duplicate priced line '${key}'`);
+    price.set(key, num(pl.price_usd, `priced_lines[${i}].price_usd`, { min: 0 }));
+  }
+  // A cost-basis line with cost > 0 must be priced (never silently drop it from the customer's price).
+  for (let i = 0; i < f.capex_lines.length; i++) {
+    const l = f.capex_lines[i];
+    if (l && l.cost_usd > 0 && !price.has(l.id)) {
+      throw new EngineError('MISSING', `priced_lines.${l.id}`, `financeAtPrice: capex line '${l.id}' has a cost but no price`);
+    }
+  }
+
+  const N = f.cashflows.length - 1;
+  const r = provenanceValue(result, 'assumptions.discount_rate');
+  if (r === null) throw new EngineError('MISSING', 'provenance.assumptions.discount_rate', 'financeAtPrice: discount rate not found in Result.provenance');
+  let effTax = 0;
+  if (f.tax_status !== 'tax_exempt') {
+    const t = provenanceValue(result, 'assumptions.tax_rate');
+    if (t === null) throw new EngineError('MISSING', 'provenance.assumptions.tax_rate', 'financeAtPrice: tax rate not found in Result.provenance');
+    effTax = t;
+  }
+
+  // Year-0 capex at price: Σ in Result capex_lines order (same order as runFinance), then contingency.
+  const contingency = price.has(PRICED_CONTINGENCY_KEY) ? price.get(PRICED_CONTINGENCY_KEY) : 0;
+  let linesTotal = 0;
+  const basisTech = { solar: 0, storage: 0 };
+  for (let i = 0; i < f.capex_lines.length; i++) {
+    const l = f.capex_lines[i];
+    const p = price.has(l.id) ? price.get(l.id) : 0;
+    linesTotal += p;
+    if (l.itc_tech === 'solar' || l.itc_tech === 'storage') basisTech[l.itc_tech] += p;
+  }
+  const capexTotal = contingency > 0 ? linesTotal + contingency : linesTotal;
+
+  // ITC at price: same rates (eligibility unchanged); contingency allocated pro rata by price share.
+  const rateOf = (tech) => (f.itc && f.itc[tech] && typeof f.itc[tech].rate === 'number' && Number.isFinite(f.itc[tech].rate) ? f.itc[tech].rate : 0);
+  if (contingency > 0 && linesTotal > 0) {
+    basisTech.solar += contingency * (basisTech.solar / linesTotal);
+    basisTech.storage += contingency * (basisTech.storage / linesTotal);
+  }
+  const itcTotal = basisTech.solar * rateOf('solar') + basisTech.storage * rateOf('storage');
+  if (itcTotal > capexTotal + 1e-9) throw new EngineError('CONSTRAINT', 'financeAtPrice.itc', 'financeAtPrice: ITC exceeds total price');
+
+  // MACRS at price: basis = price − 0.5 × ITC [S30 M]; schedule linear in basis.
+  const basisOld = f.depreciable_basis_usd;
+  const basisNew = capexTotal - 0.5 * itcTotal;
+  const depOld = Array.isArray(f.macrs_schedule) ? f.macrs_schedule : new Array(N + 1).fill(0);
+  let depNew;
+  if (basisOld === basisNew) depNew = depOld;
+  else if (typeof basisOld === 'number' && basisOld !== 0) {
+    const k = basisNew / basisOld;
+    depNew = depOld.map((d) => d * k);
+  } else {
+    const bf = provenanceValue(result, 'assumptions.macrs.bonus_fraction');
+    depNew = macrsSchedule({ basis_usd: basisNew, horizon_years: N, bonus_enabled: !!f.bonus_enabled,
+      bonus_fraction: bf === null ? FINANCE_MODULE_DEFAULTS.bonus_fraction.value : bf });
+  }
+
+  const flows = new Array(N + 1);
+  flows[0] = -capexTotal;
+  for (let t = 1; t <= N; t++) {
+    const row = f.cashflows[t];
+    const itcNew = t === 1 ? itcTotal : 0;
+    const dShield = effTax * ((depNew[t] || 0) - (depOld[t] || 0));
+    flows[t] = row.net_usd + (itcNew - (row.itc_usd || 0)) + dShield;
+  }
+
+  return {
+    basis: 'proposed_price',
+    capex_total_usd: capexTotal,
+    itc_usd: itcTotal,
+    npv_usd: npv(r, flows),
+    irr: irr(flows),
+    simple_payback_years: simplePayback(flows),
+    discounted_payback_years: discountedPayback(r, flows),
+  };
+}
+
 // ─── input checks and exposed assumptions ────────────────────────────────────────────────────────
 
 /**

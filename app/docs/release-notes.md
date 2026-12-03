@@ -86,5 +86,13 @@ Source: `v1-feedback.md` (15 items, owner review of the live Tampa real-data sam
 - Incentive, code and safety text is not legal, tax or engineering sign-off (tax adviser, PE, AHJ).
 - Tests for the back-compat path of the optional outdoor fire fraction were not identified in the diff (possible GAP, QA).
 
+## v2.1.0: economics at the proposed price
+
+- The proposal's headline net present value, IRR, payback and tax credit are now calculated at the proposed price the customer pays (cost basis plus contingency and markup). The engine cost-basis NPV is shown once for reference. Owner decision D-v2-2.
+- The Results dashboard labels its NPV, IRR and payback "at engine cost basis".
+- Tampa sample at default pricing: NPV −$1,243,264 at the price vs −$1,021,339 at cost basis.
+- The `modelled` load tier is confirmed by the owner (D-v2-1).
+- Netlify skips builds for pushes that change no deployed files.
+
 ## v2 (backlog)
 See section 5 of `requirements.md`.

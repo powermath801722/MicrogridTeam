@@ -34,6 +34,8 @@ export function Banners({ result }) {
   );
 }
 
+export const NPV_BASIS = 'at engine cost basis (before contingency and markup); see the proposal for the customer price';
+
 export function KpiCards({ result }) {
   const f = result.finance || {};
   const a = result.annual || {};
@@ -43,9 +45,9 @@ export function KpiCards({ result }) {
   return (
     <ul className="mfs-kpis" aria-label="Headline results">
       <Kpi id="capex" label="Capex" value={usd(f.capex_total_usd)} />
-      <Kpi id="npv" label="Net present value" value={usd(f.npv_usd)} note={f.resilience_value?.enabled ? `Resilience value kept separate: ${usd(f.resilience_value.npv_usd)}` : null} />
-      <Kpi id="irr" label="IRR" value={irr(f.irr)} />
-      <Kpi id="payback" label="Simple payback" value={(f.payback_note === 'no_outlay' ? 'no up-front outlay' : years(f.simple_payback_years))} note={f.payback_note === 'no_outlay' ? null : `Discounted: ${years(f.discounted_payback_years)}`} />
+      <Kpi id="npv" label="Net present value" value={usd(f.npv_usd)} note={[`Basis: ${NPV_BASIS}`, f.resilience_value?.enabled ? `Resilience value kept separate: ${usd(f.resilience_value.npv_usd)}` : null].filter(Boolean).join('. ')} />
+      <Kpi id="irr" label="IRR" value={irr(f.irr)} note={`Basis: ${NPV_BASIS}`} />
+      <Kpi id="payback" label="Simple payback" value={(f.payback_note === 'no_outlay' ? 'no up-front outlay' : years(f.simple_payback_years))} note={[f.payback_note === 'no_outlay' ? null : `Discounted: ${years(f.discounted_payback_years)}`, `Basis: ${NPV_BASIS}`].filter(Boolean).join('. ')} />
       <Kpi id="lcoe" label="LCOE" value={usdPerKwh(f.lcoe_usd_per_kwh)} />
       <Kpi id="bill" label="Annual bill savings" value={usd(a.bill_savings_usd)} note={`Energy ${usd(a.energy_savings_usd)}; export credit ${usd(a.export_credit_usd)}`} />
       <Kpi id="demand" label="Demand savings (upper bound)" value={usd(a.demand_savings_usd)} note={result.labels?.demand_savings_basis || BANNERS.demandUpperBound} />

@@ -174,7 +174,7 @@ describe('conditional language', () => {
   it('null IRR and payback render as n/a / never within horizon', () => {
     const r = makeFixtureResult(); r.finance.irr = null; r.finance.simple_payback_years = null; r.finance.lcoe_usd_per_kwh = null;
     const t = allText(buildProposalCopy(r, ASSUME));
-    expect(t).toContain('internal rate of return: n/a');
+    expect(t).toContain('internal rate of return at the engine cost basis: n/a');
     expect(t).toContain('never within horizon');
   });
   it('names a qualified reviewer for tax, engineering, AHJ and utility', () => {
@@ -384,7 +384,7 @@ describe('REG v1-feedback round', () => {
     expect(cap.length).toBeGreaterThan(0);
     for (const x of cap) { expect(x.text).toContain('Engine cost basis (used for NPV)'); expect(x.text).not.toMatch(/installed cost before incentives/); }
     expect(c.costBasisNote).toMatch(/proposed price is the engine cost basis plus contingency and markup/);
-    expect(c.costBasisNote).toMatch(/net present value is calculated from the cost basis, not from the proposed price/);
+    expect(c.costBasisNote).toMatch(/headline economics use the proposed price/);
   });
   it('REG v1-feedback #5 worst start at the simulation cap reads "at least"', () => {
     const r = makeFixtureResult(); r.outage.worst_survived_h = 336;
@@ -472,7 +472,7 @@ describe('REG v1-feedback round', () => {
   });
   it('REG v1-feedback red F-5 cost basis note names contingency, markup and the lower NPV at the price', () => {
     const n = build(makeFixtureResult(), ASSUME).costBasisNote;
-    expect(n).toMatch(/contingency and markup/); expect(n).toMatch(/lower net present value/);
+    expect(n).toMatch(/contingency and markup/); expect(n).toMatch(/engine cost basis is shown for reference/); expect(n).toMatch(/qualified tax adviser/);
   });
   it('REG v1-feedback red F-6 emissions intro does not say two methods', () => {
     const em = build(makeFixtureResult(), ASSUME).sections.find((s) => s.id === 'emissions').paragraphs.join(' ');
@@ -486,5 +486,41 @@ describe('REG v1-feedback round', () => {
     const c = build(makeFixtureResult(), ASSUME);
     const e = c.sections.find((s) => s.id === 'economics').claims.find((x) => x.resultKey === 'annual.bill_savings_usd');
     expect(e.caveat).toContain(D.DEMAND_UPPER_BOUND_NOTE);
+  });
+});
+
+describe('REG v2.1 D-v2-2 customer-facing economics basis', () => {
+  const CF = { basis: 'proposed_price', capex_total_usd: 1234567, itc_usd: 200000, npv_usd: 31337, irr: 0.0642, simple_payback_years: 11.8, discounted_payback_years: 15.2 };
+  it('REG v2.1 copy uses customerFinance at the proposed price', () => {
+    const r = makeFixtureResult();
+    const c = build(r, ASSUME, { customerFinance: CF });
+    const es = c.sections.find((s) => s.id === 'executive_summary').claims;
+    const ec = c.sections.find((s) => s.id === 'economics').claims;
+    for (const cl of [es, ec]) {
+      const npv = cl.find((x) => x.resultKey === 'customer_finance.npv_usd');
+      expect(npv.text).toContain('at the proposed price (what the customer pays)');
+      expect(npv.text).toContain('$31,337');
+      const pb = cl.find((x) => x.resultKey === 'customer_finance.simple_payback_years');
+      expect(pb.text).toContain('at the proposed price (what the customer pays)'); expect(pb.text).toContain('11.8 years');
+      expect(cl.some((x) => x.resultKey === 'finance.simple_payback_years')).toBe(false);
+    }
+    const irr = ec.find((x) => x.resultKey === 'customer_finance.irr');
+    expect(irr.text).toContain('6.4%'); expect(irr.text).toContain('proposed price');
+    const ref = ec.filter((x) => x.resultKey === 'finance.npv_usd');
+    expect(ref).toHaveLength(1);
+    expect(ref[0].text).toMatch(/^Net present value at the engine cost basis \(before contingency and markup\): -?\$[\d,]+$/);
+    expect(ref[0].text).toContain(String(Math.abs(Math.round(r.finance.npv_usd))).slice(0, 2));
+    expect(ec.some((x) => x.resultKey === 'finance.irr')).toBe(false);
+    expect(scanBanned(allText(c))).toEqual([]);
+  });
+  it('REG v2.1 copy without customerFinance labels the cost basis', () => {
+    const c = build(makeFixtureResult(), ASSUME);
+    const ec = c.sections.find((s) => s.id === 'economics').claims;
+    expect(ec.find((x) => x.resultKey === 'finance.npv_usd').text).toContain('at the engine cost basis');
+    expect(ec.find((x) => x.resultKey === 'finance.irr').text).toContain('at the engine cost basis');
+    expect(ec.filter((x) => x.resultKey === 'finance.npv_usd')).toHaveLength(1);
+    expect(allText(c)).not.toContain('what the customer pays)');
+    expect(c.costBasisNote).toMatch(/tax basis is the price paid/);
+    expect(scanBanned(allText(c))).toEqual([]);
   });
 });

@@ -3,9 +3,10 @@
 // pricing.js (markup, contingency, display rounding). Every string is a React text node (no dangerouslySetInnerHTML).
 import React, { useMemo, useState } from 'react';
 import './print.css';
+import * as FINANCE from '../engine/finance.js';
 import { buildProposalCopy, DISCLAIMER } from './copy.js';
 import {
-  formatAssumptionValue, formatKw, formatKwh, formatPct, formatTonnes, formatUsd, resolveResultKey,
+  formatAssumptionValue, formatKw, formatKwh, formatPct, formatTonnes, formatUsd, formatYears, resolveResultKey,
 } from './format.js';
 import {
   CONTINGENCY_DEFAULT, CONTINGENCY_MAX, MARKUP_DEFAULT, MARKUP_MAX, incentiveLine, priceLines, validateContingency, validateMarkup,
@@ -79,6 +80,23 @@ function PricingTable({ priced, itc, note, isoInControls }) {
   );
 }
 
+function EconomicsTable({ fin, customer }) {
+  const at = customer ? 'at the proposed price' : 'at the engine cost basis';
+  const src = customer ?? fin ?? {};
+  const rows = [
+    [`Net present value ${at}`, formatUsd(src.npv_usd)],
+    [`Internal rate of return ${at}`, src.irr == null ? 'n/a' : formatPct(src.irr)],
+    [`Simple payback ${at}`, formatYears(src.simple_payback_years)],
+    [`Discounted payback ${at}`, formatYears(src.discounted_payback_years)],
+  ];
+  if (customer) rows.push(['Net present value at the engine cost basis (before contingency and markup)', formatUsd(fin?.npv_usd)]);
+  return (
+    <div className="mp-block" data-testid="economics-table" data-basis={customer ? 'proposed_price' : 'cost_basis'}>
+      <Table caption={customer ? 'Economics at the proposed price' : 'Economics at the engine cost basis'} head={['Measure', 'Estimate']} rows={rows} className="mp-economics" />
+    </div>
+  );
+}
+
 function PriceSettings({ markupText, setMarkupText, contText, setContText, mErr, cErr }) {
   return (
     <fieldset className="mp-settings mp-no-print">
@@ -110,12 +128,27 @@ export default function Proposal({ result, assumptions, branding }) {
   const markup = mv.ok ? mv.value : MARKUP_DEFAULT;
   const contingency = cv.ok ? cv.value : CONTINGENCY_DEFAULT;
 
-  const copy = useMemo(() => (result ? buildProposalCopy(result, assumptions) : null), [result, assumptions]);
   const priced = useMemo(() => (result ? priceLines(result.finance?.capex_lines ?? [], markup, { contingency }) : null), [result, markup, contingency]);
+  // Economics from the customer's position at the proposed price (D-v2-2). Any failure falls back to the engine cost basis.
+  const customerFinance = useMemo(() => {
+    if (!result || !priced || typeof FINANCE.financeAtPrice !== 'function') return null;
+    try {
+      const priced_lines = priced.lines.map((l) => ({ key: l.id, price_usd: l.price_display_usd }));
+      const f = FINANCE.financeAtPrice(result, priced_lines);
+      return f && f.basis === 'proposed_price' ? f : null;
+    } catch { return null; }
+  }, [result, priced]);
+  const copy = useMemo(() => {
+    if (!result) return null;
+    return customerFinance ? buildProposalCopy(result, assumptions, { customerFinance }) : buildProposalCopy(result, assumptions);
+  }, [result, assumptions, customerFinance]);
 
   if (!result || !copy) return <p role="status">{'No result to build a proposal from.'}</p>;
 
-  const itc = incentiveLine(result);
+  const itcBase = incentiveLine(result);
+  const itc = customerFinance
+    ? { ...itcBase, amount_usd: Number.isFinite(customerFinance.itc_usd) ? customerFinance.itc_usd : null, label: `${itcBase.label}, at the proposed price` }
+    : { ...itcBase, label: `${itcBase.label}, at the engine cost basis` };
   const byId = Object.fromEntries(copy.sections.map((s) => [s.id, s]));
   const get = (k) => resolveResultKey(result, k);
   const codes = codeItemsFor(codeFlags(result)).map((it) => ({ title: it.title, body: it.summary }));
@@ -211,7 +244,12 @@ export default function Proposal({ result, assumptions, branding }) {
             <div className="mp-chart"><SurvivalChart result={result} /></div>
           </>
         ))}
-        {renderCopy('economics', <PricingTable priced={priced} itc={itc} note={copy.costBasisNote} isoInControls={(result.warnings ?? []).some((w) => w.code === 'ISOLATION_DEVICE_IN_CONTROLS')} />)}
+        {renderCopy('economics', (
+          <>
+            <EconomicsTable fin={result.finance} customer={customerFinance} />
+            <PricingTable priced={priced} itc={itc} note={copy.costBasisNote} isoInControls={(result.warnings ?? []).some((w) => w.code === 'ISOLATION_DEVICE_IN_CONTROLS')} />
+          </>
+        ))}
         {renderCopy('incentives', bannerOn ? <p className="mp-banner mp-banner-deadline" role="note">{BANNERS.itcDeadline}</p> : null)}
         {renderCopy('emissions', (
           <Table caption="Emissions by method (tonnes CO2e per year)" head={['Method', 'Before', 'After', 'Estimate or change']} rows={emRows} />

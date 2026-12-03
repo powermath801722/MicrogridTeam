@@ -80,8 +80,8 @@ Red-team findings and disposition
 **Human decisions needed:**
 
 - **Push to main.** Nobody deploys. The main session commits after this report; a human push to `main` triggers the Netlify redeploy. Then run the smoke checks on the live site.
-- **D-v2-1.** Accept the `modelled` tier (precedence tier 2), including the Tampa sample moving to `modelled` and 4 re-pinned goldens (label-only, per QA's numeric diff).
-- **D-v2-2.** NPV is computed at the engine cost basis, not at the proposed price. Decide whether the proposal should also show NPV at the price (product decision).
+- **D-v2-1 (decided by the owner, 2026-12-03: accepted).** Accept the `modelled` tier (precedence tier 2), including the Tampa sample moving to `modelled` and 4 re-pinned goldens (label-only, per QA's numeric diff).
+- **D-v2-2 (decided 2026-12-03: the owner delegated the choice; done in v2.1).** The proposal's headline NPV, IRR and payback are at the proposed price the customer pays; the engine cost-basis NPV is shown for reference. See §v2.1 below.
 - **D-v2-3.** The requirements.md:450 and docs/07 wording of the deadline banner is narrower than the F-1 behaviour (humans own `docs/`).
 - **Carried from v1:** H-1 (tax advisor review of domestic content and elective pay), H-2 (docs/07 "+10 pp"), H-3 (Bayview economics messaging), H-4 (contingency and markup caps), and spinning reserve acceptance (V2-15).
 
@@ -89,7 +89,7 @@ Red-team findings and disposition
 
 1. Spinning reserve in islanded hours (V2-15) and the remaining `v1-build-report.md` backlog.
 2. v1 security findings F-1..F-9, notably medium F-1 (no privacy warning on the Ask page).
-3. NPV at the proposed price (D-v2-2).
+3. ~~NPV at the proposed price (D-v2-2).~~ Done in v2.1.
 4. NFPA 110 Class input in the UI (F-9), so the tank check is reachable without editing inputs.
 5. F-8: compare the "at least" test to the actual simulation cap, not a constant.
 6. F-11b: "real" in the Tampa site name.
@@ -112,3 +112,21 @@ Red-team findings and disposition
 - `tariff-incentive-analyst` (Elena): wave 3 F-1 engine flag.
 - `dispatch-optimization-engineer` (Ingrid): wave 3 `labels.load_source_label` and the 460,141-number diff.
 - `qa-test-engineer` (Hana): acceptance tests, numeric diff, 4 golden re-pins, smoke 40/40.
+
+## v2.1 (2026-12-03): economics at the proposed price (D-v2-2)
+
+Owner decisions: D-v2-1 accepted (the `modelled` tier); D-v2-2 delegated, decided as "customer view": the proposal states economics at the price the customer pays.
+
+| Change | Owner | Test |
+|---|---|---|
+| `financeAtPrice(result, priced_lines)` in `finance.js`: pure, mirrors `runFinance`; reprices year-0 capex, the ITC basis by technology and the MACRS basis (price − 0.5 × ITC [S30 M]); savings, O&M, fuel, replacements and salvage unchanged. Contingency is allocated pro rata. Result shape unchanged, golden hashes unchanged | economics-finance-analyst | `src/engine/financeAtPrice.test.js` (8): equals `runFinance` at cost prices for all 4 samples (1e-6), Tampa hand check, monotonic, ITC rate 0 stays 0, contingency pro rata |
+| Proposal economics table: NPV, IRR, paybacks and ITC at the proposed price; NPV at the engine cost basis as a reference row; labelled fallback to the cost basis | proposal-export-engineer | `Proposal.test.jsx` REG v2.1 ×2 |
+| Copy: headline claims "at the proposed price (what the customer pays)"; cost-basis NPV as one reference claim; new cost-basis note (tax basis = price paid; confirm with a tax adviser) | proposal-copywriter | `copy.test.js` REG v2.1 ×2 |
+| Dashboard and charts: every NPV, IRR and payback labelled "at engine cost basis" | charts-dashboard-engineer | `Dashboard.test.jsx` REG v2.1 |
+| End to end on the real Tampa sample, no mocks | main session | `tests/acceptance/v2.1-npv-at-price.test.mjs` (3) |
+
+**Tampa, default pricing (15 % markup, no contingency):** price $1,701,400. NPV −$1,243,264 at the proposed price vs −$1,021,339 at the engine cost basis; the gap is exactly the $221,925 markup, because the owner is tax-exempt and the ITC rate is 0 (FEOC not attested). IRR −3.3 % vs −2.5 %. Payback never within the 25-year horizon on either basis.
+
+**Review (lean round, to save usage):** no separate red-team pass. The economics analyst hand-checked Tampa and rebuilt the cash flows independently; the main session's end-to-end test pins the rendered figures. Gate: `npm run check` 54 files, 1,228 passed, 2 todo; build, secret scan and headers OK; `validate.py` PASS.
+
+**Open (not tax advice):** the ITC basis at the marked-up price, which lines qualify (controls are excluded, as in the engine) and the contingency allocation need a qualified tax adviser. The Incentives section text and the discounted payback in the copy still use the engine basis or are not shown; every figure is labelled with its basis.

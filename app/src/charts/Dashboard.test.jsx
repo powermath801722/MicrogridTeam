@@ -181,4 +181,15 @@ describe('Dashboard', () => {
     expect(within(panel).getAllByRole('columnheader').some((c) => /Salvage/.test(c.textContent))).toBe(true);
     expect(within(panel).getByText('$5,000')).toBeInTheDocument();
   });
+
+  it('REG v2.1 dashboard labels the NPV basis', () => {
+    render(<Dashboard result={makeResultFixture()} sizing={makeSizingFixture()} />);
+    for (const id of ['npv', 'irr', 'payback']) {
+      expect(screen.getByTestId(`kpi-${id}`)).toHaveTextContent('at engine cost basis (before contingency and markup); see the proposal for the customer price');
+    }
+    for (const name of [/Cumulative cash flow and payback/, /NPV versus outage survival/]) {
+      expect(screen.getByRole('heading', { name }).closest('section')).toHaveTextContent('NPV at engine cost basis');
+    }
+    expect(screen.getByRole('heading', { name: /Top candidates by NPV/ }).closest('section')).toHaveTextContent('NPV at engine cost basis');
+  });
 });

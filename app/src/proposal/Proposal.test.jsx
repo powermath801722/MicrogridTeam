@@ -12,7 +12,17 @@ vi.mock('./copy.js', async (orig) => {
   const m = await orig();
   return { ...m, buildProposalCopy: (...a) => ({ ...m.buildProposalCopy(...a), ...copyExtra.v }) };
 });
-afterEach(() => { cleanup(); copyExtra.v = {}; });
+const fin = vi.hoisted(() => ({ fn: undefined }));
+vi.mock('../engine/finance.js', async (orig) => {
+  const m = await orig();
+  return { ...m, financeAtPrice: (...a) => (fin.fn ? fin.fn(...a) : undefined) };
+});
+// Stub customer finance: NPV falls $1 for every $1 of price above a fixed $1,000,000 (deterministic, test-only).
+const stubFin = (_r, lines) => {
+  const total = lines.reduce((s, l) => s + l.price_usd, 0);
+  return { basis: 'proposed_price', capex_total_usd: total, itc_usd: 1, npv_usd: 2000000 - total, irr: 0.05, simple_payback_years: 12, discounted_payback_years: 15 };
+};
+afterEach(() => { cleanup(); copyExtra.v = {}; fin.fn = undefined; });
 const A = { itc: { feoc_attested: false } };
 const B = { company_name: 'Acme Power', logo_data_url: null, accent_color: '#1f5fbf', prepared_for: 'City Hall', date_iso: '2026-12-01' };
 const capex = [
@@ -227,6 +237,35 @@ describe('v1-feedback red-team wave 3', () => {
     const row = [...container.querySelectorAll('.mp-pricing tbody tr')].find((t) => /isolation/i.test(t.textContent));
     expect(row.textContent).toMatch(/included in controls/);
     expect(row.textContent).not.toMatch(/\$0/);
+  });
+});
+
+describe('v2.1 proposal economics (D-v2-2)', () => {
+  const rowOf = (c, re) => [...c.querySelectorAll('.mp-economics tbody tr')].find((t) => re.test(t.querySelector('th').textContent));
+  it('REG v2.1 proposal economics use the proposed price', () => {
+    fin.fn = stubFin;
+    const { container } = render(<Proposal result={withCapex(makeFixtureResult())} assumptions={A} branding={B} />);
+    expect(container.querySelector('[data-testid="economics-table"]').getAttribute('data-basis')).toBe('proposed_price');
+    const npv0 = rowOf(container, /^Net present value at the proposed price$/).textContent;
+    const basis0 = rowOf(container, /engine cost basis \(before contingency and markup\)/).textContent;
+    expect(basis0).toMatch(/\$345,678/);
+    expect(container.querySelector('.mp-itc-line').textContent).toMatch(/at the proposed price: \$1$/);
+    fireEvent.change(screen.getByLabelText(/Markup/), { target: { value: '0' } });
+    const npv1 = rowOf(container, /^Net present value at the proposed price$/).textContent;
+    expect(npv1).not.toBe(npv0);
+    expect(npv1).toMatch(/\$714,400/);
+    expect(rowOf(container, /engine cost basis \(before contingency and markup\)/).textContent).toBe(basis0);
+  });
+  it('REG v2.1 fallback labels the cost basis', () => {
+    fin.fn = () => { throw new Error('boom'); };
+    const { container } = render(<Proposal result={withCapex(makeFixtureResult())} assumptions={A} branding={B} />);
+    expect(container.querySelector('[data-testid="economics-table"]').getAttribute('data-basis')).toBe('cost_basis');
+    const labels = [...container.querySelectorAll('.mp-economics tbody th')].map((t) => t.textContent);
+    expect(labels.length).toBeGreaterThan(0);
+    for (const l of labels) expect(l).toMatch(/at the engine cost basis/);
+    expect(container.querySelector('.mp-economics').textContent).toMatch(/\$345,678/);
+    expect(container.querySelector('.mp-cost-basis')).not.toBeNull();
+    expect(container.querySelector('.mp-itc-line').textContent).toMatch(/at the engine cost basis: \$480,000$/);
   });
 });
 

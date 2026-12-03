@@ -13,7 +13,7 @@ import {
   EXPORT_INTERCONNECTION_NOTE, SOLAR_DEADLINE_DENIED, SOLAR_DEADLINE_BINDING, TAX_STATUS_NOTES, PV_PROFILE_MONEY_CAVEAT,
   UPPER_BOUND_PROPAGATES_NOTE, LCOE_LABEL, LCOE_DEFINITION, ITC_RATE_TEXT, WARNING_TEXT, STAMP_PREFIX,
   WARNINGS_HEADING, WARNINGS_INTRO, WARNINGS_EMPTY, PAYBACK_NO_OUTLAY, NET_REDUCTION_BASIS, SALVAGE_LEAD, SALVAGE_CAVEAT,
-  GENSET_REMOVED_LEAD, TANK_WARNING_CODE, SOLAR_DEADLINE_AFTER_BOC, COST_BASIS_LABEL, COST_BASIS_NOTE, DATA_TIER_TEXT, DATA_TIER_FALLBACK, EXEC_SURVIVAL_POINTER,
+  GENSET_REMOVED_LEAD, TANK_WARNING_CODE, SOLAR_DEADLINE_AFTER_BOC, COST_BASIS_LABEL, COST_BASIS_NOTE, BASIS_PROPOSED, BASIS_ENGINE, NPV_ENGINE_REFERENCE_LEAD, DATA_TIER_TEXT, DATA_TIER_FALLBACK, EXEC_SURVIVAL_POINTER,
   ENGINEERING_STUDIES, OUTAGE_CAP_SUFFIX,
 } from '../content/disclaimers.js';
 import { LABELS } from '../content/ui.js';
@@ -69,7 +69,8 @@ const fmtUsdPerKwh = (v) => `$${fmtNum(v, 3)} per kWh`;
 const fmtLbMwh = (v) => `${fmtNum(v, 1)} lb CO2e per MWh`;
 
 /** Builds the proposal copy from a Result. `assumptions` is accepted for provenance wording only. */
-export function buildProposalCopy(result, assumptions) {
+export function buildProposalCopy(result, assumptions, opts) {
+  const cf = opts?.customerFinance?.basis === 'proposed_price' ? opts.customerFinance : null;
   const tier = result.labels.load_tier;
   const screening = result.labels.screening === true;
   const baseTier = DATA_TIER_TEXT[tier] ?? DATA_TIER_FALLBACK;
@@ -107,6 +108,20 @@ export function buildProposalCopy(result, assumptions) {
   const paybackText = (v) => (v == null
     ? `Estimated simple payback: ${result.finance.payback_note === 'no_outlay' ? PAYBACK_NO_OUTLAY : LABELS.neverWithinHorizon}`
     : `Estimated simple payback: ${formatYears(v)}`);
+  const costLabel = COST_BASIS_LABEL; // unchanged: the engine cost basis still drives the reference NPV
+  const basis = cf ? BASIS_PROPOSED : BASIS_ENGINE;
+  // Headline claims: at the proposed price when customerFinance is given (values come only from that object), else the engine cost basis.
+  const headNpv = cf
+    ? (lead) => claimOf('customer_finance.npv_usd', npvCav, () => `${lead} ${basis}: ${formatUsd(cf.npv_usd)}`)
+    : (lead) => claimOf('finance.npv_usd', npvCav, (v) => `${lead} ${basis}: ${formatUsd(v)}`);
+  const headIrr = cf
+    ? () => claimOf('customer_finance.irr', joinCav(upper, pvMoney), () => `Estimated internal rate of return ${basis}: ${cf.irr == null ? LABELS.notApplicable : formatPct(cf.irr)}`)
+    : () => claimOf('finance.irr', joinCav(upper, pvMoney), (v) => `Estimated internal rate of return ${basis}: ${v == null ? LABELS.notApplicable : formatPct(v)}`);
+  const headPayback = cf
+    ? () => claimOf('customer_finance.simple_payback_years', joinCav(upper, pvMoney), () => `Estimated simple payback ${basis}: ${cf.simple_payback_years != null
+      ? formatYears(cf.simple_payback_years)
+      : (Number(cf.capex_total_usd) <= 0 ? PAYBACK_NO_OUTLAY : LABELS.neverWithinHorizon)}`)
+    : () => claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), (v) => paybackText(v).replace('simple payback:', `simple payback ${basis}:`));
   const taxStatus = assumptions?.tax_status ?? result.assumptions?.tax_status;
   const gensetDependent = result.outage?.genset_dependent === true;
   const noGenFraction = result.outage?.fraction_survived_without_genset;
@@ -123,11 +138,11 @@ export function buildProposalCopy(result, assumptions) {
     []);
 
   const esClaims = [
-    usd('finance.capex_total_usd', COST_BASIS_LABEL, capexCav),
+    usd('finance.capex_total_usd', costLabel, capexCav),
     usd('annual.bill_savings_usd', 'Estimated first-year utility bill savings',
       joinCav(demandPositive ? DEMAND_UPPER_BOUND_NOTE : null, pvMoney)),
-    usd('finance.npv_usd', 'Estimated net present value over the study horizon', npvCav),
-    claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), paybackText),
+    headNpv('Estimated net present value over the study horizon'),
+    headPayback(),
   ];
   if (hasBess || hasGenset) {
     esClaims.push(claimOf('outage.fraction_survived', EXEC_SURVIVAL_POINTER, (v) =>
@@ -165,7 +180,7 @@ export function buildProposalCopy(result, assumptions) {
   if (present.has('EXISTING_GENSET_REMOVED')) {
     sysClaims.push(claimOf('design.genset.rated_kw', warnCav('EXISTING_GENSET_REMOVED'), (v) => `${GENSET_REMOVED_LEAD}: ${formatKw(v)}`));
   }
-  sysClaims.push(usd('finance.capex_total_usd', COST_BASIS_LABEL, capexCav));
+  sysClaims.push(usd('finance.capex_total_usd', costLabel, capexCav));
   add('recommended_system', 'Recommended system',
     ['The system below is the design that was simulated. It is a screening-level concept, not a stamped design.',
       COST_BASIS_NOTE,
@@ -205,9 +220,10 @@ export function buildProposalCopy(result, assumptions) {
     usd('annual.energy_savings_usd', 'Estimated first-year energy savings'),
     usd('annual.demand_savings_usd', 'Estimated first-year demand-charge savings (upper bound)', DEMAND_UPPER_BOUND_NOTE),
     usd('annual.bill_savings_usd', 'Estimated first-year bill savings', joinCav(demandPositive ? DEMAND_UPPER_BOUND_NOTE : null, pvMoney)),
-    usd('finance.npv_usd', 'Estimated net present value', npvCav),
-    claimOf('finance.irr', joinCav(upper, pvMoney), (v) => (v == null ? `Estimated internal rate of return: ${LABELS.notApplicable}` : `Estimated internal rate of return: ${formatPct(v)}`)),
-    claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), paybackText),
+    headNpv('Estimated net present value'),
+    ...(cf ? [claimOf('finance.npv_usd', npvCav, (v) => `${NPV_ENGINE_REFERENCE_LEAD}: ${formatUsd(v)}`)] : []),
+    headIrr(),
+    headPayback(),
     claimOf('finance.lcoe_usd_per_kwh', LCOE_DEFINITION, (v) => (v == null ? `Estimated ${LCOE_LABEL}: ${LABELS.notApplicable}` : `Estimated ${LCOE_LABEL}: ${fmtUsdPerKwh(v)}`)),
   ];
   if (salvagePositive) {
@@ -313,7 +329,7 @@ export function buildProposalCopy(result, assumptions) {
       [outdoor ? BESS_OUTDOOR_FIRE_NOTE : BESS_INDOOR_FIRE_NOTE, BESS_LISTING_NOTE,
         ...(present.has('BESS_FIRE_SCOPE_IN_QUOTE') ? [WARNING_TEXT.BESS_FIRE_SCOPE_IN_QUOTE] : []),
         QUALIFIED_REVIEWERS.ahj.statement],
-      outdoor ? [] : [usd('finance.capex_total_usd', `${COST_BASIS_LABEL}, including the battery fire-protection line`, capexCav)]);
+      outdoor ? [] : [usd('finance.capex_total_usd', `${costLabel}, including the battery fire-protection line`, capexCav)]);
   }
 
   add('assumptions_and_sources', 'Assumptions and sources',
