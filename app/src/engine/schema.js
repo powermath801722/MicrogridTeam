@@ -142,6 +142,7 @@ const B = {
   'assumptions.capex.controls_min_usd': [0, 100000000],
   'assumptions.capex.bess_fire_fraction': [0, 0.5],
   'assumptions.capex.bess_fire_fraction_outdoor': [0, 0.5],
+  'assumptions.capex.interconnection_usd': [0, 100000000], // v3.1, optional; same ceiling as controls_min_usd
   'assumptions.om.pv_usd_per_kwdc_yr': [0, 500],
   'assumptions.om.bess_fraction_capex_yr': [0, 0.2],
   'assumptions.om.genset_usd_per_kw_yr': [0, 1000],
@@ -200,6 +201,7 @@ const QU = [
   ['assumptions.capex.controls_min_usd', 'USD'],
   ['assumptions.capex.bess_fire_fraction', 'fraction'],
   ['assumptions.capex.bess_fire_fraction_outdoor', 'fraction'],
+  ['assumptions.capex.interconnection_usd', 'USD'],
   ['assumptions.om.pv_usd_per_kwdc_yr', 'USD/kWdc-yr'],
   ['assumptions.om.bess_fraction_capex_yr', 'fraction-of-capex/yr'],
   ['assumptions.om.genset_usd_per_kw_yr', 'USD/kW-yr'],
@@ -218,6 +220,10 @@ const QU = [
 const OPTIONAL_ASSUMPTION_QUANTITY = 'assumptions.capex.bess_fire_fraction_outdoor';
 // V2-15: optional (back-compat); absent means the default (DEFAULT_SPINNING_RESERVE_FRACTION in defaults.js).
 const OPTIONAL_SPINNING_RESERVE = 'assumptions.genset.spinning_reserve_fraction';
+// v3.1: optional (back-compat); absent means 0 (finance.js FINANCE_MODULE_DEFAULTS.interconnection_usd).
+const OPTIONAL_INTERCONNECTION = 'assumptions.capex.interconnection_usd';
+/** v3.1: allowed MACRS recovery periods for assumptions.macrs.non_energy_class_years (IRS Pub. 946 Table A-1). */
+export const MACRS_NON_ENERGY_CLASSES = Object.freeze([5, 7, 15]);
 const OUTDOOR_FIRE_DEFAULT = Object.freeze({ value: 0.03, unit: 'fraction', source: 'user', note: 'V: low end of the docs/07 §7.1 3 to 8 % range (itself V). Filled by normalizeAssumptions when absent. Replace with a vendor or fire-protection-engineer quote.' });
 
 export const QUANTITY_FIELDS = Object.freeze(
@@ -823,6 +829,7 @@ export function validateAssumptions(a) {
     // Back-compat: the outdoor fire fraction is optional (older files lack it); checked only when present.
     if (path === OPTIONAL_ASSUMPTION_QUANTITY && (a.capex === undefined || !isObj(a.capex) || a.capex.bess_fire_fraction_outdoor == null)) continue;
     if (path === OPTIONAL_SPINNING_RESERVE && (!isObj(a.genset) || a.genset.spinning_reserve_fraction == null)) continue;
+    if (path === OPTIONAL_INTERCONNECTION && (!isObj(a.capex) || a.capex.interconnection_usd == null)) continue;
     quantity(errors, a, path);
   }
   if (a.genset !== undefined && a.genset !== null && !isObj(a.genset)) {
@@ -834,6 +841,10 @@ export function validateAssumptions(a) {
   if (a.tax_status !== undefined) oneOf(errors, a.tax_status, 'assumptions.tax_status', TAX_STATUSES);
   if (isObj(a.degradation)) bool(errors, a.degradation.enabled, 'assumptions.degradation.enabled');
   if (isObj(a.macrs)) bool(errors, a.macrs.bonus_enabled, 'assumptions.macrs.bonus_enabled');
+  if (isObj(a.macrs) && a.macrs.non_energy_class_years != null) {
+    const ne = a.macrs.non_energy_class_years;
+    oneOf(errors, isQuantity(ne) ? ne.value : ne, 'assumptions.macrs.non_energy_class_years', MACRS_NON_ENERGY_CLASSES);
+  }
   if (isObj(a.resilience_value)) bool(errors, a.resilience_value.enabled, 'assumptions.resilience_value.enabled');
   if (isObj(a.itc)) {
     for (const k of ['begin_construction', 'placed_in_service']) {
@@ -1075,7 +1086,11 @@ export function normalizeAssumptions(a) {
     escalation: pickQ(g('escalation'), ['electricity', 'om', 'fuel']),
     degradation: { enabled: g('degradation').enabled === undefined ? true : g('degradation').enabled, ...pickQ(g('degradation'), ['pv_per_yr', 'bess_calendar_per_yr', 'bess_cycle_per_fec', 'bess_replace_soh']) },
     ...pickQ(x, ['pv_density_kwdc_per_m2']),
-    capex: withOutdoorFire(pickQ(g('capex'), ['pv_roof_usd_per_wdc', 'pv_carport_adder_usd_per_wdc', 'bess_usd_per_kwh', 'genset_usd_per_kw', 'controls_fraction', 'controls_min_usd', 'bess_fire_fraction', 'bess_fire_fraction_outdoor'])),
+    capex: {
+      ...withOutdoorFire(pickQ(g('capex'), ['pv_roof_usd_per_wdc', 'pv_carport_adder_usd_per_wdc', 'bess_usd_per_kwh', 'genset_usd_per_kw', 'controls_fraction', 'controls_min_usd', 'bess_fire_fraction', 'bess_fire_fraction_outdoor'])),
+      // v3.1: optional, kept only when present (absent means 0).
+      ...(g('capex').interconnection_usd != null ? pickQ(g('capex'), ['interconnection_usd']) : {}),
+    },
     om: pickQ(g('om'), ['pv_usd_per_kwdc_yr', 'bess_fraction_capex_yr', 'genset_usd_per_kw_yr', 'genset_usd_per_kwh']),
     replacements: pickQ(g('replacements'), ['inverter_year', 'inverter_usd_per_wac']),
     fuel: pickQ(g('fuel'), ['diesel_usd_per_gal', 'natural_gas_usd_per_gal_equiv']),
@@ -1086,7 +1101,11 @@ export function normalizeAssumptions(a) {
       domestic_content: itc.domestic_content === undefined ? false : itc.domestic_content,
       feoc_attested: itc.feoc_attested === undefined ? false : itc.feoc_attested,
     },
-    macrs: { bonus_enabled: g('macrs').bonus_enabled === undefined ? false : g('macrs').bonus_enabled },
+    macrs: {
+      bonus_enabled: g('macrs').bonus_enabled === undefined ? false : g('macrs').bonus_enabled,
+      // v3.1: optional, kept only when present (absent means the default, 7 years, user, V).
+      ...(g('macrs').non_energy_class_years != null ? { non_energy_class_years: clone(g('macrs').non_energy_class_years) } : {}),
+    },
     resilience_value: { enabled: g('resilience_value').enabled === undefined ? false : g('resilience_value').enabled, ...pickQ(g('resilience_value'), ['usd_per_kwh_unserved']) },
     emissions: pickQ(g('emissions'), ['diesel_kg_co2_per_gal']),
     pricing: pickQ(g('pricing'), ['markup']),

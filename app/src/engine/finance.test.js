@@ -253,13 +253,20 @@ describe('runFinance escalation, tax, fuel', () => {
     expect(f.cashflows[3].bill_savings_usd).toBeCloseTo(31212, 9);
     expect(f.cashflows[3].om_usd).toBeCloseTo(-1891.125, 9);
   });
-  it('after-tax: shield minus tax on the net operating benefit', () => {
-    // tax 0.21; ITC 54,000 ⇒ basis 207,000 − 27,000 = 180,000; dep1 = 36,000
-    // tax_benefit1 = 0.21 × (36,000 − (30,000 − 1,800)) = 0.21 × 7,800 = 1,638
+  it('after-tax: shield minus tax on the net operating benefit (v3.1 classes: PV 5-yr, controls 7-yr)', () => {
+    // tax 0.21; ITC 54,000. Energy (PV) basis 180,000 − 27,000 = 153,000 on 5-yr; controls 27,000 on 7-yr (no ITC reduction).
+    // dep1 = 0.20 × 153,000 + 0.1429 × 27,000 = 30,600 + 3,858.3 = 34,458.3
+    // tax_benefit1 = 0.21 × (34,458.3 − (30,000 − 1,800)) = 0.21 × 6,258.3 = 1,314.243
     const f = runFinance(baseParams({ tax_rate: 0.21 }));
     expect(f.tax_status).toBe('taxable');
+    expect(f.cashflows[1].tax_benefit_usd).toBeCloseTo(1314.243, 9);
+    // year 2: dep = 0.32 × 153,000 + 0.2449 × 27,000 = 48,960 + 6,612.3 = 55,572.3 ⇒ 0.21 × (55,572.3 − 28,200) = 5,748.183
+    expect(f.cashflows[2].tax_benefit_usd).toBeCloseTo(5748.183, 9);
+  });
+  it('after-tax with non_energy_class_years 5 reproduces the single-class v3 hand case', () => {
+    // basis 207,000 − 27,000 = 180,000 on 5-yr ⇒ dep1 36,000 ⇒ 0.21 × 7,800 = 1,638; dep2 57,600 ⇒ 0.21 × 29,400 = 6,174
+    const f = runFinance(baseParams({ tax_rate: 0.21, macrs: { bonus_enabled: false, non_energy_class_years: 5 } }));
     expect(f.cashflows[1].tax_benefit_usd).toBeCloseTo(1638, 9);
-    // year 2: dep = 0.32 × 180,000 = 57,600 ⇒ 0.21 × (57,600 − 28,200) = 6,174
     expect(f.cashflows[2].tax_benefit_usd).toBeCloseTo(6174, 9);
   });
   it('tax-exempt status overrides a positive tax rate', () => {

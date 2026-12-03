@@ -18,7 +18,10 @@
 //   to nominal year-t dollars by (1 + e)^(t − 1). The discount rate is nominal.
 // * Signs: costs negative, benefits positive (Result.finance.cashflows).
 // * ITC is received in year 1 (docs/07 §7.3 "ITC in year 1").
-// * MACRS: 5-year, half-year convention, basis = capex − 0.5 × ITC [S30 M]; bonus off by default.
+// * MACRS by property class (v3.1): the ITC lines (solar and storage energy property) on 5-year MACRS [S30 M]; the
+//   other lines (genset, controls, isolation device, interconnection) on assumptions.macrs.non_energy_class_years
+//   (5 | 7 | 15, default 7, 'user', V: confirm the asset class with a tax adviser). Half-year convention, IRS Pub. 946
+//   Table A-1. Basis = line cost; the 0.5 × ITC reduction [S30 M] applies to the energy class only. Bonus off by default.
 //
 // ─── Tax treatment (v1 decision; NOT tax advice, confirm with a qualified tax advisor) ─────────────
 // * tax_status 'taxable' (tax_rate > 0): after-tax cash flow. tax_benefit_usd in year t is
@@ -42,9 +45,18 @@ import { EngineError } from './errors.js';
 
 /** 5-year MACRS, half-year convention (IRS Pub. 946 Table A-1; [S30 M]). Sums to 1. */
 export const MACRS_5YR_HY = Object.freeze([0.20, 0.32, 0.192, 0.1152, 0.1152, 0.0576]);
+/** 7-year MACRS, half-year convention (IRS Pub. 946 Table A-1, 200 % DB). Sums to 1. */
+export const MACRS_7YR_HY = Object.freeze([0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446]);
+/** 15-year MACRS, half-year convention (IRS Pub. 946 Table A-1, 150 % DB). Sums to 1. */
+export const MACRS_15YR_HY = Object.freeze([0.05, 0.095, 0.0855, 0.077, 0.0693, 0.0623, 0.059, 0.059, 0.0591, 0.059, 0.0591, 0.059, 0.0591, 0.059, 0.0591, 0.0295]);
+/** Recovery period (years) → half-year table. The only classes the engine accepts. */
+export const MACRS_HY_TABLES = Object.freeze({ 5: MACRS_5YR_HY, 7: MACRS_7YR_HY, 15: MACRS_15YR_HY });
 
-/** Capex line ids in their fixed output order (ADR §3.10). */
-export const CAPEX_LINE_ORDER = Object.freeze(['pv', 'pv_carport_adder', 'bess', 'bess_fire', 'genset', 'isolation_device', 'controls']);
+/** Capex line ids in their fixed output order (ADR §3.10). 'interconnection' appended in v3.1 (utility-side costs). */
+export const CAPEX_LINE_ORDER = Object.freeze(['pv', 'pv_carport_adder', 'bess', 'bess_fire', 'genset', 'isolation_device', 'controls', 'interconnection']);
+
+/** Lines treated as energy property when a line carries no itc_tech field (hand-built test lines). */
+const ENERGY_LINE_IDS = Object.freeze(['pv', 'pv_carport_adder', 'bess', 'bess_fire']);
 
 /**
  * Provenance for each benchmark when the caller passes plain numbers (index.js unwraps Quantities).
@@ -62,6 +74,8 @@ export const CAPEX_BENCHMARK_PROVENANCE = Object.freeze({
   // Grace F-10: utility isolation device (point-of-interconnection breaker / transfer switch) for islanding.
   isolation_device: Object.freeze({ source: 'user', benchmark_year: null, label: 'Utility isolation device / transfer switch' }),
   controls: Object.freeze({ source: 'S50', benchmark_year: 2018, label: 'Microgrid controller, switchgear, protection, engineering' }), // [S50 M]
+  // v3.1: utility-side interconnection / distribution upgrades paid by the customer (utility's estimate). Not ITC basis (V).
+  interconnection: Object.freeze({ source: 'user', benchmark_year: null, label: 'Utility interconnection / upgrade costs' }),
 });
 
 /** Finance-module parameters that are not (yet) in defaults.js. Each is {value, unit, source}. */
@@ -85,6 +99,11 @@ export const FINANCE_MODULE_DEFAULTS = Object.freeze({
   benchmark_stale_age_years: Object.freeze({ value: 2, unit: 'yr', source: 'user', note: 'V: warn when benchmark_year ≤ analysis_year − 2 (docs/07 §7.1 trend note, ~18 months).' }),
   tax_basis: Object.freeze({ value: 'after_tax', unit: 'enum', source: 'user', note: 'after_tax | depreciation_shield_only' }),
   bonus_fraction: Object.freeze({ value: 1.0, unit: 'fraction', source: 'S30', note: 'Only when macrs.bonus_enabled; OBBBA bonus rules unverified (OI-5)' }),
+  // v3.1: MACRS by property class (tax-basis-note.md, "separate item").
+  macrs_energy_class_years: Object.freeze({ value: 5, unit: 'yr', source: 'S30', note: 'Solar and storage energy property (the ITC lines): 5-year MACRS, 26 U.S.C. §168(e)(3)(B)(vi) [S30 M]; half-year table IRS Pub. 946 Table A-1.' }),
+  macrs_non_energy_class_years: Object.freeze({ value: 7, unit: 'yr', source: 'user', note: 'V: confirm asset class with a tax adviser. Genset, controls/switchgear, isolation device and interconnection; allowed 5 | 7 | 15 (IRS Pub. 946 Table A-1, half-year).' }),
+  // v3.1: utility-side interconnection line. 48E "qualified interconnection property" (≤ 5 MW AC) is NOT modelled (V).
+  interconnection_usd: Object.freeze({ value: 0, unit: 'USD', source: 'user', note: "V: utility-side interconnection / upgrade costs; enter the utility's estimate. Excluded from the ITC basis (48E qualified interconnection property for ≤ 5 MW AC is unverified here) and depreciated in the non-energy MACRS class (V; tax adviser to confirm)." }),
 });
 
 const PACK_PRICE_GUARD_USD_PER_KWH = 200;
@@ -272,7 +291,7 @@ export function discountedPayback(rate, flows) {
 /**
  * Itemised installed-cost lines (REQ-ECO-01). Never uses a pack price: the BESS unit cost is the installed
  * $/kWh usable benchmark [S16 H]; a value < $200/kWh is flagged by checkCapexGuards (REQ-NEG-10).
- * All six lines are always returned, in CAPEX_LINE_ORDER; inactive lines have qty 0 and cost 0.
+ * All lines in CAPEX_LINE_ORDER are always returned, in CAPEX_LINE_ORDER; inactive lines have qty 0 and cost 0.
  * `capex` values may be plain numbers or Quantities; `capex_sources` optionally maps a line id → source.
  */
 export function buildCapexLines({ design, capex, sizes, capex_sources = null }) {
@@ -306,6 +325,7 @@ export function buildCapexLines({ design, capex, sizes, capex_sources = null }) 
   const D = FINANCE_MODULE_DEFAULTS;
   const fireFracOutdoor = num(capex.bess_fire_fraction_outdoor ?? D.bess_fire_fraction_outdoor.value, 'assumptions.capex.bess_fire_fraction_outdoor', { min: 0 });
   const isoUsd = num(capex.isolation_device_usd ?? D.isolation_device_usd.value, 'assumptions.capex.isolation_device_usd', { min: 0 });
+  const icUsd = num(capex.interconnection_usd ?? D.interconnection_usd.value, 'assumptions.capex.interconnection_usd', { min: 0 });
   const fireFrac = siting === 'indoor' ? fireFracIndoor : fireFracOutdoor;
   const fireRaw = siting === 'indoor' ? capex.bess_fire_fraction : capex.bess_fire_fraction_outdoor;
 
@@ -325,6 +345,9 @@ export function buildCapexLines({ design, capex, sizes, capex_sources = null }) 
   // Isolation device: only a design that can island needs one (and only when there is DER capex).
   const isoQty = derCost > 0 && islanding ? 1 : 0;
   const isoCost = isoQty * isoUsd;
+  // Interconnection (v3.1): any project with DER capex connects to the utility; not part of the controls base.
+  const icQty = derCost > 0 ? 1 : 0;
+  const icCost = icQty * icUsd;
 
   const L = CAPEX_BENCHMARK_PROVENANCE;
   const line = (id, qty, qty_unit, unit_cost, unit_cost_unit, cost_usd, raw, itc_tech) => {
@@ -339,6 +362,7 @@ export function buildCapexLines({ design, capex, sizes, capex_sources = null }) 
     line('genset', genset_new_kw, 'kW', gensetRate, 'USD/kW', gensetCost, capex.genset_usd_per_kw, null),
     line('isolation_device', isoQty, 'ea', isoUsd, 'USD/ea', isoCost, capex.isolation_device_usd, null),
     line('controls', derCost, 'USD', ctrlFrac, 'fraction', ctrlCost, capex.controls_fraction, null),
+    line('interconnection', icQty, 'ea', icUsd, 'USD/ea', icCost, capex.interconnection_usd, null),
   ];
 }
 
@@ -360,20 +384,84 @@ function lineCost(lines, id) {
 // ─── MACRS ───────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Depreciation deductions by cash-flow index 0..N (index 0 = 0). basis = capex − 0.5 × ITC [S30 M].
- * Bonus (off by default): bonus_fraction × basis in year 1, the remainder on MACRS_5YR_HY.
- * Deductions falling after year N are dropped (horizon < 6).
+ * Depreciation deductions by cash-flow index 0..N (index 0 = 0) for one property class.
+ * Bonus (off by default): bonus_fraction × basis in year 1, the remainder on the class's half-year table.
+ * Deductions falling after year N are dropped (horizon shorter than the table).
  */
-export function macrsSchedule({ basis_usd, horizon_years, bonus_enabled = false, bonus_fraction = 1 }) {
+export function macrsSchedule({ basis_usd, horizon_years, bonus_enabled = false, bonus_fraction = 1, class_years = 5 }) {
+  const table = MACRS_HY_TABLES[class_years];
+  if (!table) throw new EngineError('OUT_OF_RANGE', 'assumptions.macrs.non_energy_class_years', 'finance: MACRS class must be 5, 7 or 15 years', { value: class_years });
   const out = new Array(horizon_years + 1).fill(0);
   const bonus = bonus_enabled ? basis_usd * bonus_fraction : 0;
   const rest = basis_usd - bonus;
-  for (let k = 0; k < MACRS_5YR_HY.length; k++) {
+  for (let k = 0; k < table.length; k++) {
     const y = k + 1;
     if (y > horizon_years) break;
-    out[y] = rest * MACRS_5YR_HY[k] + (y === 1 ? bonus : 0);
+    out[y] = rest * table[k] + (y === 1 ? bonus : 0);
   }
   return out;
+}
+
+/** True when a capex line is solar or storage energy property (5-year class, carries the ITC basis reduction). */
+export function isEnergyPropertyLine(l) {
+  if (!l) return false;
+  if (l.itc_tech === 'solar' || l.itc_tech === 'storage') return true;
+  return l.itc_tech === undefined && ENERGY_LINE_IDS.includes(l.id);
+}
+
+/** Resolve assumptions.macrs.non_energy_class_years (number or Quantity) → { value, source }; throws if not 5/7/15. */
+export function resolveNonEnergyClass(macrs) {
+  const D = FINANCE_MODULE_DEFAULTS.macrs_non_energy_class_years;
+  const raw = macrs ? macrs.non_energy_class_years : undefined;
+  if (raw === undefined || raw === null) return { value: D.value, source: D.source };
+  const v = isQuantityLike(raw) ? raw.value : raw;
+  if (typeof v !== 'number' || !MACRS_HY_TABLES[v]) {
+    throw new EngineError('OUT_OF_RANGE', 'assumptions.macrs.non_energy_class_years', 'finance: non_energy_class_years must be 5, 7 or 15', { value: v });
+  }
+  return { value: v, source: srcOf(raw, 'user') };
+}
+
+/**
+ * MACRS by property class (v3.1). `amounts[i]` is the cost (runFinance) or price (financeAtPrice) of `lines[i]`, summed
+ * in line order. Energy basis = Σ energy lines − 0.5 × ITC [S30 M]; non-energy basis = Σ other lines (no ITC reduction).
+ * When both classes share one recovery period the schedule is computed once on the total basis
+ * (total − 0.5 × ITC), which reproduces the single-class v3 numbers bit for bit.
+ * Returns { total_basis_usd, schedule (index 0..N), classes: [{class, years, source, basis_usd, schedule}] }.
+ */
+export function macrsByClass({ lines, amounts, total_usd, itc_usd, horizon_years, bonus_enabled, bonus_fraction, non_energy }) {
+  const E = FINANCE_MODULE_DEFAULTS.macrs_energy_class_years;
+  let eSum = 0;
+  let nSum = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (isEnergyPropertyLine(lines[i])) eSum += amounts[i];
+    else nSum += amounts[i];
+  }
+  const total = total_usd - 0.5 * itc_usd;
+  let eBasis = eSum - 0.5 * itc_usd;
+  let nBasis = nSum;
+  // Guard (hand-built inputs only): an ITC larger than twice the energy lines moves the excess reduction to non-energy.
+  if (eBasis < 0) {
+    eBasis = 0;
+    nBasis = total;
+  }
+  const opt = { horizon_years, bonus_enabled, bonus_fraction };
+  const eSched = macrsSchedule({ ...opt, basis_usd: eBasis, class_years: E.value });
+  const nSched = macrsSchedule({ ...opt, basis_usd: nBasis, class_years: non_energy.value });
+  let schedule;
+  if (non_energy.value === E.value) {
+    schedule = macrsSchedule({ ...opt, basis_usd: total, class_years: E.value });
+  } else {
+    schedule = new Array(horizon_years + 1);
+    for (let t = 0; t <= horizon_years; t++) schedule[t] = eSched[t] + nSched[t];
+  }
+  return {
+    total_basis_usd: total,
+    schedule,
+    classes: [
+      { class: 'energy', years: E.value, source: E.source, basis_usd: eBasis, schedule: eSched, bonus_fraction: bonus_enabled ? bonus_fraction : 0 },
+      { class: 'non_energy', years: non_energy.value, source: non_energy.source, basis_usd: nBasis, schedule: nSched, bonus_fraction: bonus_enabled ? bonus_fraction : 0 },
+    ],
+  };
 }
 
 // ─── replacements ────────────────────────────────────────────────────────────────────────────────
@@ -469,8 +557,13 @@ export function runFinance(params) {
   // MACRS.
   const bonusEnabled = !!(macrs && macrs.bonus_enabled);
   const bonusFraction = optNum(macrs && macrs.bonus_fraction, FINANCE_MODULE_DEFAULTS.bonus_fraction.value);
-  const basis = capexTotal - 0.5 * itcTotal;
-  const dep = macrsSchedule({ basis_usd: basis, horizon_years: N, bonus_enabled: bonusEnabled, bonus_fraction: bonusFraction });
+  const nonEnergy = resolveNonEnergyClass(macrs);
+  const mc = macrsByClass({
+    lines: capex_lines, amounts: capex_lines.map((l) => l.cost_usd), total_usd: capexTotal, itc_usd: itcTotal,
+    horizon_years: N, bonus_enabled: bonusEnabled, bonus_fraction: bonusFraction, non_energy: nonEnergy,
+  });
+  const basis = mc.total_basis_usd;
+  const dep = mc.schedule;
   if (bonusEnabled) {
     warnings.push(w('BONUS_DEPRECIATION_VERIFY', 'warn', 'Bonus depreciation is on. Eligibility changed under OBBBA and is unverified in this study [S30 M]; verify with a qualified tax advisor.', 'finance.bonus_enabled'));
   }
@@ -639,6 +732,7 @@ export function runFinance(params) {
     itc: itcOut,
     depreciable_basis_usd: basis,
     macrs_schedule: dep,
+    macrs_classes: mc.classes,
     bonus_enabled: bonusEnabled,
     cashflows: rows,
     npv_usd: npvUsd,
@@ -651,7 +745,7 @@ export function runFinance(params) {
     replacement_years: { inverter: invYears, bess: bessReplYears },
     salvage_usd: salvageTotal,
     payback_note: noOutlay ? 'no_outlay' : simplePb === null ? 'not_within_horizon' : null,
-    assumptions: financeAssumptions({ capex_lines, analysis_year: aYear, replacements, salvageMethod, bessReplFrac, bessDecline }),
+    assumptions: financeAssumptions({ capex_lines, analysis_year: aYear, replacements, salvageMethod, bessReplFrac, bessDecline, nonEnergy }),
     warnings,
   };
 }
@@ -675,18 +769,21 @@ function provenanceValue(result, key) {
  *   * ITC (year 1) = rate_solar × priced solar basis + rate_storage × priced storage basis, with the SAME rates and
  *     eligibility as Result.finance.itc (rate 0 stays 0). Lines map to a technology by Result capex_lines[].itc_tech,
  *     exactly as incentives.computeItc does;
- *   * MACRS basis = Σ priced lines (excluding contingency) − 0.5 × priced ITC [S30 M], as runFinance.
- *     'contingency' is in the year-0 outflow only: unspent contingency is not a cost, so it is excluded from both the
- *     ITC and the MACRS basis (app/docs/tax-basis-note.md Q2). macrsSchedule is linear in the basis, so
- *     the priced schedule is Result.finance.macrs_schedule × (new basis / cost basis), which carries over the bonus
- *     setting and horizon truncation exactly; the shield delta is effective tax rate × Δdeduction.
+ *   * MACRS recomputed per property class with macrsByClass, as runFinance (v3.1): energy basis = priced solar and
+ *     storage lines − 0.5 × priced ITC [S30 M] on 5-year; non-energy basis = the other priced lines on the Result's
+ *     non-energy class (Result.finance.macrs_classes). Same bonus setting and horizon truncation. With two classes the
+ *     schedule is no longer proportional to the total basis, so it is never scaled. 'contingency' is in the year-0
+ *     outflow only: unspent contingency is not a cost, so it is excluded from both the ITC and the MACRS basis
+ *     (app/docs/tax-basis-note.md Q2). The shield delta is effective tax rate × Δdeduction.
  * Savings, O&M, fuel, replacements and salvage are NOT repriced (they stay on the engine cost basis), and the tax on the
  * net operating benefit is unchanged, so year t ≥ 1 flows are Result net_usd + ΔITC + tax × Δdeduction.
  * Discount rate and tax rate come from Result.provenance (assumptions.* Quantities); missing ⇒ EngineError, never a guess.
  *
  * @param {object} result  a runAnalysis Result (ok)
  * @param {{key: string, price_usd: number}[]} priced_lines  keys from CAPEX_LINE_ORDER plus optional 'contingency'
- * @returns {{basis: 'proposed_price', capex_total_usd: number, itc_usd: number, npv_usd: number, irr: number|null,
+ * @returns {{basis: 'proposed_price', capex_total_usd: number, itc_usd: number,
+ *   itc_by_tech: {tech: 'solar'|'storage', basis_usd: number, rate: number, itc_usd: number}[],
+ *   depreciable_basis_usd: number, macrs_schedule: number[], macrs_classes: object[], npv_usd: number, irr: number|null,
  *   simple_payback_years: number|null, discounted_payback_years: number|null}}
  * Not tax advice: the ITC basis at the contract price and its eligibility need a qualified tax advisor.
  */
@@ -740,23 +837,27 @@ export function financeAtPrice(result, priced_lines) {
 
   // ITC at price: same rates (eligibility unchanged). Contingency is excluded (unspent contingency is not a cost; tax-basis note Q2).
   const rateOf = (tech) => (f.itc && f.itc[tech] && typeof f.itc[tech].rate === 'number' && Number.isFinite(f.itc[tech].rate) ? f.itc[tech].rate : 0);
-  const itcTotal = basisTech.solar * rateOf('solar') + basisTech.storage * rateOf('storage');
+  const itcByTech = ['solar', 'storage'].map((tech) => ({ tech, basis_usd: basisTech[tech], rate: rateOf(tech), itc_usd: basisTech[tech] * rateOf(tech) }));
+  const itcTotal = itcByTech[0].itc_usd + itcByTech[1].itc_usd;
   if (itcTotal > capexTotal + 1e-9) throw new EngineError('CONSTRAINT', 'financeAtPrice.itc', 'financeAtPrice: ITC exceeds total price');
 
-  // MACRS at price: basis = priced lines (excl. contingency) − 0.5 × ITC [S30 M]; schedule linear in basis.
-  const basisOld = f.depreciable_basis_usd;
-  const basisNew = linesTotal - 0.5 * itcTotal;
+  // MACRS at price, recomputed per property class (v3.1): energy = priced ITC lines − 0.5 × priced ITC [S30 M] on 5-year;
+  // non-energy = other priced lines on the Result's non-energy class. Contingency excluded. Same bonus setting as the Result.
   const depOld = Array.isArray(f.macrs_schedule) ? f.macrs_schedule : new Array(N + 1).fill(0);
-  let depNew;
-  if (basisOld === basisNew) depNew = depOld;
-  else if (typeof basisOld === 'number' && basisOld !== 0) {
-    const k = basisNew / basisOld;
-    depNew = depOld.map((d) => d * k);
-  } else {
+  const ne = Array.isArray(f.macrs_classes) ? f.macrs_classes.find((c) => c && c.class === 'non_energy') : null;
+  let bonusFraction;
+  if (ne && typeof ne.bonus_fraction === 'number' && ne.bonus_fraction > 0) bonusFraction = ne.bonus_fraction;
+  else {
     const bf = provenanceValue(result, 'assumptions.macrs.bonus_fraction');
-    depNew = macrsSchedule({ basis_usd: basisNew, horizon_years: N, bonus_enabled: !!f.bonus_enabled,
-      bonus_fraction: bf === null ? FINANCE_MODULE_DEFAULTS.bonus_fraction.value : bf });
+    bonusFraction = bf === null ? FINANCE_MODULE_DEFAULTS.bonus_fraction.value : bf;
   }
+  // A pre-v3.1 Result has no macrs_classes: it was computed with every line on 5-year, so keep that.
+  const nonEnergy = ne ? { value: ne.years, source: ne.source } : { value: 5, source: 'S30' };
+  const mc = macrsByClass({
+    lines: f.capex_lines, amounts: f.capex_lines.map((l) => (price.has(l.id) ? price.get(l.id) : 0)), total_usd: linesTotal,
+    itc_usd: itcTotal, horizon_years: N, bonus_enabled: !!f.bonus_enabled, bonus_fraction: bonusFraction, non_energy: nonEnergy,
+  });
+  const depNew = mc.schedule;
 
   const flows = new Array(N + 1);
   flows[0] = -capexTotal;
@@ -771,6 +872,10 @@ export function financeAtPrice(result, priced_lines) {
     basis: 'proposed_price',
     capex_total_usd: capexTotal,
     itc_usd: itcTotal,
+    itc_by_tech: itcByTech,
+    depreciable_basis_usd: mc.total_basis_usd,
+    macrs_schedule: depNew,
+    macrs_classes: mc.classes,
     npv_usd: npv(r, flows),
     irr: irr(flows),
     simple_payback_years: simplePayback(flows),
@@ -820,11 +925,12 @@ function q(def, value, source) {
   return { value, unit: def.unit, source, note: def.note };
 }
 
-function financeAssumptions({ capex_lines, analysis_year, replacements, salvageMethod, bessReplFrac, bessDecline }) {
+function financeAssumptions({ capex_lines, analysis_year, replacements, salvageMethod, bessReplFrac, bessDecline, nonEnergy }) {
   const MD = FINANCE_MODULE_DEFAULTS;
   const srcIf = (raw, def) => (raw === null || raw === undefined ? def.source : srcOf(raw, 'user'));
   const fire = capex_lines.find((l) => l && l.id === 'bess_fire');
   const iso = capex_lines.find((l) => l && l.id === 'isolation_device');
+  const ic = capex_lines.find((l) => l && l.id === 'interconnection');
   return {
     analysis_year: { value: analysis_year, unit: 'yr', source: 'user' },
     bess_replacement_cost_fraction: q(MD.bess_replacement_cost_fraction, bessReplFrac, srcIf(replacements && replacements.bess_cost_fraction, MD.bess_replacement_cost_fraction)),
@@ -832,6 +938,9 @@ function financeAssumptions({ capex_lines, analysis_year, replacements, salvageM
     bess_salvage: q(MD.bess_salvage, salvageMethod, srcIf(replacements && replacements.bess_salvage, MD.bess_salvage)),
     bess_fire_fraction: fire ? { value: fire.unit_cost, unit: 'fraction', source: fire.source, siting: fire.siting ?? null, note: 'V: docs/07 §7.1 3–8 % of BESS capex; NFPA 855 [S08] drives the requirement, not the number.' } : null,
     isolation_device_usd: iso ? { value: iso.unit_cost, unit: 'USD', source: iso.source, note: MD.isolation_device_usd.note } : null,
+    interconnection_usd: ic ? { value: ic.unit_cost, unit: 'USD', source: ic.source, note: MD.interconnection_usd.note } : null,
+    macrs_energy_class_years: q(MD.macrs_energy_class_years, MD.macrs_energy_class_years.value, MD.macrs_energy_class_years.source),
+    macrs_non_energy_class_years: q(MD.macrs_non_energy_class_years, nonEnergy.value, nonEnergy.source),
     pv_price_floor_usd_per_wdc: q(MD.pv_price_floor_usd_per_wdc, MD.pv_price_floor_usd_per_wdc.value, MD.pv_price_floor_usd_per_wdc.source),
     benchmark_stale_age_years: q(MD.benchmark_stale_age_years, MD.benchmark_stale_age_years.value, MD.benchmark_stale_age_years.source),
   };

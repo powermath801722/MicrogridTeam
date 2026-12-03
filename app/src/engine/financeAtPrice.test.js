@@ -106,10 +106,15 @@ describe('financeAtPrice (D-v2-2)', () => {
     expect(p.itc_usd).toBeCloseTo(itcNew, 6);
     expect(p.itc_usd).toBeCloseTo(f.itc.total_usd * 1.15, 6);
     expect(ratio).toBeGreaterThan(0);
-    const dBasis = (P - 0.5 * itcNew) - f.depreciable_basis_usd;
-    const macrs = [0.20, 0.32, 0.192, 0.1152, 0.1152, 0.0576];
+    // v3.1: energy lines (solar + storage) on 5-yr with the ITC reduction; controls etc. on 7-yr (default), no reduction.
+    const E = f.capex_lines.filter((l) => l.itc_tech !== null).reduce((s, l) => s + l.cost_usd, 0);
+    const NE = f.capex_total_usd - E;
+    const dE = (1.15 * E - 0.5 * itcNew) - (E - 0.5 * f.itc.total_usd);
+    const dNE = 0.15 * NE;
+    const m5 = [0.20, 0.32, 0.192, 0.1152, 0.1152, 0.0576];
+    const m7 = [0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446];
     let pvShield = 0;
-    for (let k = 0; k < 6; k++) pvShield += 0.21 * dBasis * macrs[k] / 1.07 ** (k + 1);
+    for (let k = 0; k < 8; k++) pvShield += 0.21 * (dE * (m5[k] ?? 0) + dNE * m7[k]) / 1.07 ** (k + 1);
     const expected = -(P - f.capex_total_usd) + (itcNew - f.itc.total_usd) / 1.07 + pvShield;
     expect(p.npv_usd - f.npv_usd).toBeCloseTo(expected, 4);
   });
