@@ -216,7 +216,10 @@ Sizes are plain numbers; parameters with defaults are Quantities.
     dispatch_mode: 'emergency_only',        // 'emergency_only'|'economic' (REQ-ENG-08)
     permit_non_emergency_tier4: false,      // must be true for 'economic'
     test_hours_per_yr: Quantity,            // 52 h/yr; validation fails > 100 (REQ-ENG-08 AC4)
-    spinning_reserve_fraction: Quantity,    // 0.10 fraction of critical load in islanded hours
+    // 2026-12-03 (v4 correction): spinning_reserve_fraction is NOT a design field. It is
+    // assumptions.genset.spinning_reserve_fraction (optional Quantity, default 0.10 'fraction', source 'user', status V:
+    // unsourced; bounds [0, 0.5]; 0 disables). A legacy design.genset value is read only as a fallback when the
+    // assumption is absent (index.js resolveSpinningReserve).
   },
   dispatch: {
     islanded_strategy: 'LF',                // 'LF'|'CC' (REQ-ENG-09)

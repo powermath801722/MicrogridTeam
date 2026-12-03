@@ -1,7 +1,8 @@
 // REG v3 spinning reserve (V2-15, Hana finding D-07). Owner: dispatch-optimization-engineer (Ingrid).
 // Rule (outage.js holdSpinningReserve, shared by simulateOutages and dispatch.islandedStep): in an islanded hour the
 // online genset headroom (rated - kW serving load) plus the grid-forming BESS's remaining discharge power must be
-// >= r x island demand. If not, an idle genset is committed at minimum load (output dumped); if that is impossible
+// >= r x island demand. If not, an idle genset is committed at minimum load; v4 (placeReserveCommit): that output
+// serves load (displacing BESS discharge, then PV), then charges the BESS, rest dumped; if a commit is impossible
 // the hour counts as unserved for survival. r = assumptions.genset.spinning_reserve_fraction, default 0.10 (user, V).
 // Property tests use mulberry32 with the seed in the test name (ADR 0002 §0.4 rule 2).
 import { describe, it, expect } from 'vitest';
@@ -10,7 +11,7 @@ import { buildCalendar, HOURS_PER_YEAR } from './time.js';
 import { runDispatch, islandedStep } from './dispatch.js';
 import { makeBatteryParams } from './battery.js';
 import { makeGensetParams } from './genset.js';
-import { simulateOutages, holdSpinningReserve, SPINNING_RESERVE_MAX } from './outage.js';
+import { simulateOutages, holdSpinningReserve, placeReserveCommit, SPINNING_RESERVE_MAX } from './outage.js';
 import { runAnalysis, resolveSpinningReserve } from './index.js';
 import { validateAssumptions, validateDesign, q } from './schema.js';
 import { loadSampleSite, SAMPLE_SITES } from '../data/sample-site/index.js';
@@ -58,7 +59,24 @@ const PRE_V215 = {
   'tampa-outpatient-real': '56e4adae52518ae542921e9dfdba3fe239f4064e9c034296bc8a96e14d6686ee',
 };
 
+// v4: sha256 of the non-finance sections (hourly, monthly, annual, outage, emissions) at r = 0 computed with the v3
+// engine (git HEAD 66f8a89 export). Independent of finance.js, so concurrent finance work cannot mask an engine change.
+const V3_R0_NONFIN = {
+  'bayview-clinic': 'd346bce4da7132f963a914f8287a91e48a1b1cf31b69105b09e09b23d7db9c83',
+  'harbor-school': 'efaf24382d4766d490e9925a7173b739875be90504ac8a56590cea518b679bdb',
+  'riverside-water': '8ad9f0a46e3c3130b8c8ebf020ef955552c92353bc0d194e581c1bd240bbbf91',
+  'tampa-outpatient-real': '697062fdb8ec43f008990d0e8dafb30039a1c0cd431a47156225bf35f0311360',
+};
+
 describe('REG v3 spinning reserve', () => {
+  for (const { id } of SAMPLE_SITES) {
+    it(`REG v4 r = 0 reproduces the v3 engine bit for bit (hourly, monthly, annual, outage, emissions) [${id}]`, () => {
+      const s = loadSampleSite(id);
+      const x = runAnalysis(s.site, s.design, withR(s.assumptions, 0));
+      expect(sha({ h: x.hourly, m: x.monthly, a: x.annual, o: x.outage, e: x.emissions })).toBe(V3_R0_NONFIN[id]);
+    });
+  }
+
   for (const { id } of SAMPLE_SITES) {
     it(`r = 0 reproduces the pre-V2-15 Result bit for bit [${id}]`, () => {
       const s = loadSampleSite(id);
@@ -69,7 +87,9 @@ describe('REG v3 spinning reserve', () => {
     });
   }
 
-  it('r > 0 never increases survival, N-1 survival or the worst-start survived hours (all 4 samples, r = 0, 0.1, 0.3, 0.5)', () => {
+  // v4: a reserve-only genset now charges the BESS, so survival may RISE with r (expected; brief). Still monotone: N-1
+  // survival (no genset, so no commit) and sites without a genset; grid-connected results and money are unaffected.
+  it('REG v4 r > 0 never increases N-1 survival; grid-connected results and money unaffected (all 4 samples, r = 0, 0.1, 0.3, 0.5)', () => {
     for (const { id } of SAMPLE_SITES) {
       const s = loadSampleSite(id);
       let prev = null;
@@ -78,10 +98,11 @@ describe('REG v3 spinning reserve', () => {
         expect(x.ok, id).toBe(true);
         const o = x.outage;
         if (prev) {
-          expect(o.fraction_survived, `${id} r=${rr}`).toBeLessThanOrEqual(prev.fraction_survived);
           if (prev.fraction_survived_without_genset !== null) expect(o.fraction_survived_without_genset).toBeLessThanOrEqual(prev.fraction_survived_without_genset);
-          expect(o.worst_survived_h).toBeLessThanOrEqual(prev.worst_survived_h);
-          for (let d = 0; d < o.survival_by_duration.length; d++) expect(o.survival_by_duration[d]).toBeLessThanOrEqual(prev.survival_by_duration[d]);
+          if (!s.design.genset || !(s.design.genset.rated_kw > 0)) {
+            expect(o.fraction_survived, `${id} r=${rr}`).toBeLessThanOrEqual(prev.fraction_survived);
+            for (let d = 0; d < o.survival_by_duration.length; d++) expect(o.survival_by_duration[d]).toBeLessThanOrEqual(prev.survival_by_duration[d]);
+          }
           // grid-connected results and money are unaffected
           expect(x.annual).toEqual(prev.annual);
           expect(x.finance.npv_usd).toBe(prev.finance.npv_usd);
@@ -91,7 +112,8 @@ describe('REG v3 spinning reserve', () => {
     }
   });
 
-  for (const [seed, strategy, withBat, withGen] of [[301, 'LF', true, true], [302, 'CC', true, true], [303, 'LF', false, true], [304, 'LF', true, false]]) {
+  // v4: with a battery AND a genset, a commit can store energy, so per-start monotonicity holds only without one of them.
+  for (const [seed, strategy, withBat, withGen] of [[303, 'LF', false, true], [304, 'LF', true, false]]) {
     it(`r > 0 never increases survival per start (seed ${seed}, ${strategy}, bat=${withBat}, gen=${withGen})`, () => {
       const { load, pv, crit } = randomYear(seed);
       const b = withBat ? bat(400, 120) : null;
@@ -106,6 +128,52 @@ describe('REG v3 spinning reserve', () => {
         expect(o.fraction_survived).toBeLessThanOrEqual(prev.fraction_survived);
         prev = o;
       }
+    });
+  }
+
+  for (const [seed, strategy, rr] of [[321, 'LF', 0.1], [322, 'CC', 0.3], [323, 'LF', 0.5]]) {
+    it(`REG v4 every islanded hour: energy balance closes, the BESS ends >= the v3 (dumped) state, fuel = v3 rule (seed ${seed}, ${strategy}, r = ${rr})`, () => {
+      const rnd = mulberry32(seed);
+      const b = bat(300, 100);
+      const g = gen(80, { tank_gal: 50 });
+      let commits = 0, displaced = 0, charged = 0;
+      for (let i = 0; i < 20000; i++) {
+        const crit = 120 * rnd();
+        const pvk = rnd() < 0.4 ? 0 : 200 * rnd();
+        const st = { e_kwh: b.e_min_kwh + (b.e_max_kwh - b.e_min_kwh) * rnd() ** 2, fuel_gal: rnd() < 0.05 ? 0.5 : 50 * rnd() };
+        const ctx = { battery: b, genset: g, strategy };
+        const x = islandedStep(st, { pv_kw: pvk, critical_kw: crit }, { ...ctx, spinning_reserve_fraction: rr });
+        const z = islandedStep(st, { pv_kw: pvk, critical_kw: crit }, ctx); // r = 0: same normal dispatch = v3 state on commit
+        const f = x.flows;
+        const supply = pvk + f.bess_discharge_kw + f.genset_kw;
+        const use = crit - x.unserved_kw + f.bess_aux_kw + f.bess_charge_kw + f.curtail_kw;
+        if (Math.abs(supply - use) > 1e-9) throw new Error(`balance i=${i}`);
+        if (f.bess_charge_kw > 0 && f.bess_discharge_kw > 0) throw new Error(`charge and discharge i=${i}`);
+        if (f.pv_used_kw < -1e-12 || f.pv_used_kw > pvk + 1e-12 || f.curtail_kw < -1e-12) throw new Error(`pv i=${i}`);
+        if (x.state_next.e_kwh < b.e_min_kwh - 1e-9 || x.state_next.e_kwh > b.e_max_kwh + 1e-9) throw new Error(`soc i=${i}`);
+        expect(x.unserved_kw).toBe(z.unserved_kw);
+        const commit = f.genset_kw - z.flows.genset_kw;
+        if (commit > 0) {
+          commits++;
+          expect(z.flows.genset_kw).toBe(0);
+          expect(commit).toBe(g.p_min_kw);
+          const fuel = st.fuel_gal - x.state_next.fuel_gal;
+          expect(fuel).toBeCloseTo(0.0066 * 80 + 0.068 * g.p_min_kw, 12); // min-load fuel, unchanged from v3
+          if (x.state_next.e_kwh < z.state_next.e_kwh - 1e-9) throw new Error(`v4 BESS below v3 i=${i}`);
+          if (z.flows.bess_discharge_kw > f.bess_discharge_kw) displaced++;
+          if (f.bess_charge_kw > z.flows.bess_charge_kw) charged++;
+          expect(x.reserve_held).toBe(true);
+          // the reserve is still held on the re-dispatched hour: hG + hB >= R
+          const hB = Math.max(0, Math.min(b.kw - f.bess_discharge_kw, (x.state_next.e_kwh - b.e_min_kwh) * b.eta_d));
+          const genLoad = (crit + f.bess_aux_kw) - f.pv_used_kw - f.bess_discharge_kw;
+          expect(g.rated_kw - genLoad + hB).toBeGreaterThanOrEqual(rr * (crit + f.bess_aux_kw) - 1e-9);
+        } else {
+          expect(x.state_next).toEqual(z.state_next);
+        }
+      }
+      expect(commits).toBeGreaterThan(50);
+      expect(displaced).toBeGreaterThan(0);
+      expect(charged).toBeGreaterThan(0);
     });
   }
 
@@ -149,11 +217,19 @@ describe('REG v3 spinning reserve', () => {
     const R = 0.2;
     const cases = [
       // name, pv, crit, e0, genset?, expect: held, commit kW (genset_kw), fuel used, e_next, unserved
+      //   [+ v4 flows: pv_used, dis(charge), chg, curt]
       ['A battery holds it: dis 30, hB = min(50-30, 50-10) = 20 >= 6', 0, 30, 80, true, { held: true, gen: 0, fuel: 0, e: 50, uns: 0 }],
-      ['B battery short on power: dis 45, hB = 5 < 9 -> genset committed at 18 kW, dumped', 0, 45, 80, true, { held: true, gen: 18, fuel: 0.0066 * 60 + 0.068 * 18, e: 35, uns: 0 }],
+      // v4 B: commit 18 displaces 18 of the 45 kW discharge -> BESS discharges 27: e = 80 - 27 = 53 (v3 dumped: 35).
+      //   Reserve after: hG = 60 - 18 = 42, hB = min(50 - 27, 53 - 10) = 23; 65 >= 9.
+      ['B battery short on power: dis 45, hB = 5 < 9 -> genset committed at 18 kW, REG v4 displaces BESS discharge', 0, 45, 80, true, { held: true, gen: 18, fuel: 0.0066 * 60 + 0.068 * 18, e: 53, uns: 0, pv: 0, dis: 27, chg: 0, curt: 0 }],
       ['B without a genset: reserve short, hour fails although all load is served', 0, 45, 80, false, { held: false, gen: 0, fuel: 0, e: 35, uns: 0 }],
       ['C genset loaded 56/60, battery empty: hG = 4 < 11.6 -> fails, load served', 0, 58, 12, true, { held: false, gen: 56, fuel: 0.0066 * 60 + 0.068 * 56, e: 10, uns: 0 }],
-      ['D PV surplus 0.5 kW, battery at e_min: hB = 0.5 < 4 -> commit 18 kW, dumped', 20.5, 20, 10, true, { held: true, gen: 18, fuel: 0.0066 * 60 + 0.068 * 18, e: 10.5, uns: 0 }],
+      // v4 D: no discharge to displace; M = 60 - 0 + 0 - 4 = 56 -> 18 kW displaces PV (PV to load 20 -> 2); PV surplus
+      //   20.5 - 2 = 18.5 charges the BESS from e0 = 10: e = 28.5 (v3: 10.5). Nothing curtailed.
+      ['D PV surplus 0.5 kW, battery at e_min: hB = 0.5 < 4 -> commit 18 kW, REG v4 displaces PV, PV charges the BESS', 20.5, 20, 10, true, { held: true, gen: 18, fuel: 0.0066 * 60 + 0.068 * 18, e: 28.5, uns: 0, pv: 2, dis: 0, chg: 18.5, curt: 0 }],
+      // v4 E: dis 5 empties the BESS (e 15 -> 10), hB = 0 < R = 1 -> commit 18: 5 displaces all discharge (e back to 15),
+      //   remaining 13 charges the BESS: e = 28. Nothing dumped.
+      ['E REG v4 commit displaces all discharge and charges the BESS with the remaining 13 kW', 0, 5, 15, true, { held: true, gen: 18, fuel: 0.0066 * 60 + 0.068 * 18, e: 28, uns: 0, pv: 0, dis: 0, chg: 13, curt: 0 }],
     ];
     for (const [name, pvk, ck, e0, withG, ex] of cases) {
       it(name, () => {
@@ -165,6 +241,12 @@ describe('REG v3 spinning reserve', () => {
         expect(100 - x.state_next.fuel_gal).toBeCloseTo(ex.fuel, 12);
         expect(x.state_next.e_kwh).toBeCloseTo(ex.e, 12);
         expect(x.unserved_kw).toBeCloseTo(ex.uns, 12);
+        if ('pv' in ex) {
+          expect(x.flows.pv_used_kw).toBeCloseTo(ex.pv, 12);
+          expect(x.flows.bess_discharge_kw).toBeCloseTo(ex.dis, 12);
+          expect(x.flows.bess_charge_kw).toBeCloseTo(ex.chg, 12);
+          expect(x.flows.curtail_kw).toBeCloseTo(ex.curt, 12);
+        }
         const o = simulateOutages({ pv_ac_kw: fill(pvk), critical_kw: fill(ck), e_start_kwh: fill(e0), fuel_start_gal: fill(100),
           battery: B, genset: g, strategy: 'LF', duration_h: 1, max_duration_h: 1, spinning_reserve_fraction: R });
         expect(o.fraction_survived).toBe(ex.held && ex.uns === 0 ? 1 : 0);
@@ -177,6 +259,22 @@ describe('REG v3 spinning reserve', () => {
         expect(z.flows.genset_kw).toBeCloseTo(name.startsWith('C') ? 56 : 0, 12);
       });
     }
+    it('REG v4 small genset: the reserve margin caps PV displacement; the rest of the min-load output is dumped', () => {
+      // No BESS. Genset 10 kW, p_min 3. PV 100, crit 50, r = 0.2 -> R = 10 = rated: commit 3; M = 10 - 0 + 0 - 10 = 0, so
+      // PV keeps serving all 50 kW, the 3 kW is dumped, PV surplus 50 curtailed: curtail 53. With rated 20 (p_min 6):
+      // M = 20 - 10 = 10 -> all 6 kW displace PV (PV to load 44), curtail = 56 PV, dumped 0.
+      for (const [rated, pvUsed, curt] of [[10, 50, 53], [20, 44, 56]]) {
+        const g = makeGensetParams({ rated_kw: rated, tank_gal: 100, f0_gal_per_h_per_kw: 0.0066, f1_gal_per_kwh: 0.068, min_load_ratio: 0.3 });
+        const x = islandedStep({ e_kwh: 0, fuel_gal: 100 }, { pv_kw: 100, critical_kw: 50 }, { battery: null, genset: g, strategy: 'LF', spinning_reserve_fraction: 0.2 });
+        expect(x.reserve_held).toBe(true);
+        expect(x.flows.genset_kw).toBeCloseTo(0.3 * rated, 12);
+        expect(x.flows.pv_used_kw).toBeCloseTo(pvUsed, 12);
+        expect(x.flows.curtail_kw).toBeCloseTo(curt, 12);
+        const pl = placeReserveCommit(0.3 * rated, 0.2, 50, 100, 50, 0, 0, null, false, g);
+        expect(pl.dump_kw).toBeCloseTo(rated === 10 ? 3 : 0, 12);
+        expect(pl.gen_load_kw + pl.dump_kw).toBeCloseTo(0.3 * rated, 12);
+      }
+    });
     it('holdSpinningReserve does not burn fuel when even a committed genset could not hold the reserve', () => {
       const h = holdSpinningReserve(0.5, 200, B, true, 10, 50, G, true, 0, 0, 100); // R = 100 > rated 60 + hB 0
       expect(h).toEqual({ held: false, commit_kw: 0, fuel_used_gal: 0, fuel_gal_next: 100 });

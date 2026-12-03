@@ -1,5 +1,5 @@
 // outage.js: outage simulation from EVERY hour of the year, survival curve and unserved critical energy.
-// Owner: load-resilience-analyst (Amara). Contract: app/docs/adr/0002-contracts.md §3.7.
+// Owner: load-resilience-analyst (Amara); handed to dispatch-optimization-engineer for V2-15 (v3) and v4. Contract: app/docs/adr/0002-contracts.md §3.7.
 // Sources: docs/03 §3.3 [S19 H] (8,760-start method, survival curve d = 1..336), §3.5 [S36 H, S37 H] (caveat),
 //          §3.6 (never start at 100 % SOC, finite fuel); docs/06 §6.3 (PV -> BESS -> genset); docs/01 (a grid-forming
 //          source is required to island: PV-only cannot) [S04 H]; REQ-ENG-11, REQ-ENG-12, REQ-NEG-01, REQ-NEG-04.
@@ -11,7 +11,8 @@
 //   3. Genset covers the remainder (gensetStep, strategy LF|CC; minimum load and fuel inventory enforced by genset.js).
 //   4. Surplus (PV surplus, or genset excess when the battery did not discharge) charges the battery; never in the same
 //      hour as a discharge. Anything left is curtailed.
-//   5. Spinning reserve (V2-15, Hana D-07; only when spinning_reserve_fraction r > 0): see holdSpinningReserve below.
+//   5. Spinning reserve (V2-15, Hana D-07; only when spinning_reserve_fraction r > 0): see holdSpinningReserve below;
+//      a reserve-only genset's min-load output is placed by placeReserveCommit (v4: load, then BESS, then dumped).
 // Unserved = demand left after steps 1-3; a start "survives d hours" iff unserved < 1e-9 kW AND the spinning reserve is
 // held (step 5) in each of its first d hours. unserved_critical_hours_mean counts every failed hour (energy short OR
 // reserve short); unserved_critical_kwh_* count energy only (a reserve-short hour with all load served adds 0 kWh).
@@ -40,10 +41,9 @@ const N = 8760;
  *        excess is already in hG). PV never counts as reserve (docs/05 §5.5: "genset or BESS headroom").
  *   Held iff hG + hB >= R - 1e-9.
  *   If not held, the genset is not running, a grid-forming genset exists and rated + hB >= R: the genset is committed
- *   for reserve at its minimum stable load (LF request p_min; strategy-independent). That output serves no load and
- *   charges nothing: it is dumped (load bank / curtailed), so the commitment costs fuel only and the battery state is
- *   unchanged (conservative; it can never raise survival). The reserve is then held iff the commit succeeds
- *   (tank can support the minimum-load hour). Otherwise the hour is NOT held and counts as unserved for survival.
+ *   for reserve at its minimum stable load (LF request p_min; strategy-independent; fuel = min-load fuel). Where that
+ *   output goes is decided by placeReserveCommit (v4; v3 dumped all of it). The reserve is then held iff the commit
+ *   succeeds (tank can support the minimum-load hour). Otherwise the hour is NOT held and counts as unserved.
  *
  * Returns { held, commit_kw, fuel_used_gal, fuel_gal_next }. Pure.
  */
@@ -64,6 +64,59 @@ export function holdSpinningReserve(r, demand_kw, bat, batGfm, e_after_kwh, disc
   const g = gensetStep(gen, fuel_gal, gen.p_min_kw > 0 ? gen.p_min_kw : Number.MIN_VALUE, 'LF');
   if (!(g.p_kw > 0)) return { held: false, commit_kw: 0, fuel_used_gal: 0, fuel_gal_next: fuel_gal };
   return { held: true, commit_kw: g.p_kw, fuel_used_gal: g.fuel_used_gal, fuel_gal_next: g.fuel_gal_next };
+}
+
+/**
+ * v4: placement of a reserve-only genset commitment (P = commit_kw, from holdSpinningReserve). Shared verbatim by
+ * simulateOutages and dispatch.islandedStep. Re-dispatches the hour from the PRE-hour battery energy e0_kwh:
+ *   1. P serves load first, displacing battery discharge: x_d = min(discharge, P); the battery discharges d - x_d.
+ *   2. Then it displaces PV serving load: x_pv = min(pv_used, P - x_d, M), M = max(0, rated - x_d + hB' - R), where
+ *      hB' is the BESS headroom after step 1. The cap keeps hG + hB' >= R (PV is not reserve, so displacing PV must not
+ *      eat the reserve the commit was made for); it binds only when rated is close to R.
+ *   3. If the battery no longer discharges, the genset remainder P - x_d - x_pv, then PV surplus pv - pv_used', charge
+ *      the grid-forming BESS within its power/SOC limits (batteryStep). Genset remainder not stored is dumped; PV not
+ *      used or stored is curtailed.
+ * Energy balance: pv + discharge' + P = demand + charge' + curtail_pv + dump. The battery only ever ends the hour
+ * with MORE energy than the v3 rule left it (less discharge or more charge). Pure.
+ * Returns { e_kwh_next, pv_used_kw, discharge_kw, charge_kw, gen_load_kw, curtail_pv_kw, dump_kw }.
+ */
+export function placeReserveCommit(commit_kw, r, demand_kw, pv_kw, pv_used_kw, discharge_kw, e0_kwh, bat, batGfm, gen) {
+  const R = r * demand_kw;
+  let p = commit_kw;
+  const xd = discharge_kw < p ? discharge_kw : p;
+  p -= xd;
+  let e = e0_kwh;
+  let dis = 0;
+  if (batGfm && discharge_kw - xd > 0) {
+    const b = batteryStep(bat, e0_kwh, discharge_kw - xd, { allow_below_floor: true });
+    e = b.e_kwh_next;
+    dis = b.discharge_kw;
+  }
+  let hB = 0;
+  if (batGfm) {
+    const pw = bat.kw - dis;
+    const en = (e - bat.e_min_kwh) * bat.eta_d;
+    hB = pw < en ? pw : en;
+    if (hB < 0) hB = 0;
+  }
+  let M = gen.rated_kw - xd + hB - R;
+  if (M < 0) M = 0;
+  let xpv = pv_used_kw < p ? pv_used_kw : p;
+  if (xpv > M) xpv = M;
+  p -= xpv;
+  const pvUsed = pv_used_kw - xpv;
+  const pvSurplus = pv_kw - pvUsed;
+  let charge = 0, genCharge = 0;
+  if (batGfm && dis === 0 && p + pvSurplus > 0) {
+    const b = batteryStep(bat, e, -(p + pvSurplus));
+    e = b.e_kwh_next;
+    charge = b.charge_kw;
+    genCharge = charge < p ? charge : p;
+  }
+  return {
+    e_kwh_next: e, pv_used_kw: pvUsed, discharge_kw: dis, charge_kw: charge, gen_load_kw: xd + xpv,
+    curtail_pv_kw: pvSurplus - (charge - genCharge), dump_kw: p - genCharge,
+  };
 }
 
 /** Effective reserve fraction: 0 when absent/invalid; throws outside [0, SPINNING_RESERVE_MAX]. */
@@ -163,6 +216,7 @@ export function simulateOutages({
         const pvUsed = pv < demand ? pv : demand;
         let need = demand - pvUsed;
         let discharged = 0, genP = 0, genExcess = 0;
+        const e0 = e;
         if (need > 0) {
           if (batGfm) {
             const r = batteryStep(bat, e, need, { allow_below_floor: true });
@@ -190,6 +244,9 @@ export function simulateOutages({
           const h = holdSpinningReserve(rsv, demand, bat, batGfm, e, discharged, gen, genGfm, genP, genExcess, fuel);
           fuel = h.fuel_gal_next;
           if (!h.held) reserveShort = true;
+          if (h.commit_kw > 0) {
+            e = placeReserveCommit(h.commit_kw, rsv, demand, pv, pvUsed, discharged, e0, bat, batGfm, gen).e_kwh_next;
+          }
         }
       }
 

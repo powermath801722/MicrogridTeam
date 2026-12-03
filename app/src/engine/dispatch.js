@@ -37,7 +37,7 @@
 import { EngineError, warn } from './errors.js';
 import { batteryStep, equivalentFullCycles } from './battery.js';
 import { gensetStep, gensetMayRun } from './genset.js';
-import { holdSpinningReserve, reserveFraction, OUTAGE_TOL_KW } from './outage.js';
+import { holdSpinningReserve, placeReserveCommit, reserveFraction, OUTAGE_TOL_KW } from './outage.js';
 
 const N = 8760;
 export const BALANCE_TOL_KWH = 1e-6;
@@ -410,7 +410,8 @@ export function gridStep(state, inputs, ctx) {
  * asserted by dispatch.test.js): grid-forming check -> PV -> BESS (allow_below_floor) -> genset LF/CC -> surplus
  * charges the BESS only if it did not discharge -> rest curtailed -> spinning reserve (V2-15, outage.js
  * holdSpinningReserve: same function, so the rule cannot drift). A reserve-only genset commitment is booked in
- * genset_kw and dumped in curtail_kw (energy balance holds). Extra outputs (additive): reserve_kw (r x demand),
+ * genset_kw and placed by outage.js placeReserveCommit (v4): it serves load (displacing BESS discharge, then PV),
+ * then charges the BESS; only the rest is dumped in curtail_kw (energy balance holds). Extra outputs (additive): reserve_kw (r x demand),
  * reserve_held (false = the hour counts as unserved for survival, even when unserved_kw is 0). An hour survives iff
  * unserved_kw <= 1e-9 && reserve_held (same test as simulateOutages).
  */
@@ -435,6 +436,7 @@ export function islandedStep(state, { pv_kw, critical_kw }, ctx) {
   let need = demand - pvUsed;
   let unserved = 0;
   let discharged = 0, genExcess = 0;
+  const e0 = e;
   if (need > 0) {
     if (batGfm) {
       const r = batteryStep(bat, e, need, { allow_below_floor: true });
@@ -475,8 +477,14 @@ export function islandedStep(state, { pv_kw, critical_kw }, ctx) {
     fuel = h.fuel_gal_next;
     held = h.held;
     if (h.commit_kw > 0) {
+      // A commit happens only when the genset was idle, so flows.genset_kw was 0 and all load came from PV + BESS.
+      const pl = placeReserveCommit(h.commit_kw, rsv, demand, pv_kw, pvUsed, discharged, e0, bat, batGfm, gen);
+      e = pl.e_kwh_next;
       flows.genset_kw += h.commit_kw;
-      flows.curtail_kw += h.commit_kw;
+      flows.pv_used_kw = pl.pv_used_kw;
+      flows.bess_discharge_kw = pl.discharge_kw;
+      flows.bess_charge_kw = pl.charge_kw;
+      flows.curtail_kw = pl.curtail_pv_kw + pl.dump_kw;
     }
   }
   const unservedCrit = unserved < critical_kw ? unserved : critical_kw;
