@@ -269,4 +269,10 @@ export const ITC_TAX_BASIS_CAVEAT =
   'Assumes the tax basis is the price paid for installation and markup; contingency is counted in the price but not in the tax-credit or depreciation basis until it is spent on eligible work. A qualified tax adviser should confirm which lines qualify.';
 export const BASIS_PROPOSED_SHORT = 'at the proposed price';
 export const BASIS_ENGINE_SHORT = 'at the engine cost basis';
-export const SPINNING_RESERVE_NOTE = (pct) => `Spinning reserve of ${pct} of load is held in islanded hours (user assumption, unverified).`;
+export const SPINNING_RESERVE_NOTE = (pct) => `Spinning reserve of ${pct} of load is held in islanded hours (user assumption, unverified). Generator output held as reserve serves the load first, then charges the battery; only the remainder is dumped. Fuel use is still counted at the generator's minimum load.`;
+
+// ---- v3.1 ----
+export const MACRS_CLASSES_NOTE = (energyYears, otherYears) =>
+  `Depreciation (MACRS) uses the ${energyYears}-year class for solar and storage and the ${otherYears}-year class for the generator, controls, isolation device and utility interconnection (the ${otherYears}-year class is a user assumption, unverified). Confirm with a tax adviser.`;
+export const INTERCONNECTION_NOT_INCLUDED_NOTE =
+  'Utility interconnection and upgrade costs are not included in the capital cost (entered as $0). Obtain them from the utility; they are excluded from the tax-credit basis.';

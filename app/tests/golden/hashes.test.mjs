@@ -20,16 +20,20 @@ import { loadSampleSite, SAMPLE_SITES } from '../../src/data/sample-site/index.j
 import { runAnalysis } from '../../src/engine/index.js';
 
 const PINS = {
+  // v3.1 re-pin (2026-12-03, main session QA): (a) reserve-only genset output now serves load then charges the battery
+  // (outage fuel max Bayview 238.5->225.2, Riverside 1339.0->1307.2, Tampa 99.7->87.9 gal; survival and N-1 unchanged);
+  // (b) MACRS by class (non-energy 7-yr default) + interconnection capex line ($0) + macrs_classes echo. Default samples
+  // are tax-exempt, so NPV/IRR unchanged. Harbor's outage is unchanged; its hash moved only for (b).
   // v3 re-pin (2026-12-03, main session QA): V2-15 spinning reserve 10 % (user, V) in islanded hours. Only resilience
   // figures moved (survival, N-1, worst start, outage fuel); all money and grid-connected figures identical
   // (dispatch-optimization-engineer before/after table); labels gained spinning_reserve_fraction; provenance row moved to assumptions.genset.
-  'bayview-clinic': '548a5d1823741c7f808504699a40884b30d43b4d9a11769ab730e911d922c4e3',
-  'harbor-school': '891dfa641a4840697b56ef50929fa138480f6ea6550a8f494667a25a9cc4fe08',
-  'riverside-water': '659ed6c7a8394309c493168758eee9497476d3ceb5562d895d912048c62ee86d',
+  'bayview-clinic': 'a47c984f44642e805aebc63403516f33676cf454a566dabe22bce36c0a602014',
+  'harbor-school': '09138cedf40e31e88be354a02afc0dbc076b7835eaf2021451a05e96346929ab',
+  'riverside-water': '2a647adcec4ecf4a20e4b9ce67171634eb8e7f448e2789cfcfc76e10536a5228',
   // ADDED 2026-12-02: 4th sample site (NREL ComStock 2018 [S57] load, TECO GSD Jan 2026 [S58] tariff). Checked before pinning
   // (pipeline.test.mjs 'tampa-outpatient-real'): load 795,853 kWh, peak 227.36 kW, energy rate 0.04403, bill-before $94,863.81
   // (independently recomputed from the CSV), survival 1.0, N-1 0.9112. Hash reproduced independently of Sam's report.
-  'tampa-outpatient-real': 'e06a85ac5964522c012ee8ff37bda1ce7ddf8576331f821c5fbe48b309fae293',
+  'tampa-outpatient-real': '9a08bd2235eaed16f81d6e19dae8c2c1ed1f7f9c9572d29cd1bcc4cd36161ba7',
 };
 const sha = (x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 

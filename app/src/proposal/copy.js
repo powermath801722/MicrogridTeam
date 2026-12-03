@@ -15,7 +15,7 @@ import {
   WARNINGS_HEADING, WARNINGS_INTRO, WARNINGS_EMPTY, PAYBACK_NO_OUTLAY, NET_REDUCTION_BASIS, SALVAGE_LEAD, SALVAGE_CAVEAT,
   GENSET_REMOVED_LEAD, TANK_WARNING_CODE, SOLAR_DEADLINE_AFTER_BOC, COST_BASIS_LABEL, COST_BASIS_NOTE, BASIS_PROPOSED, BASIS_ENGINE, NPV_ENGINE_REFERENCE_LEAD, DATA_TIER_TEXT, DATA_TIER_FALLBACK, EXEC_SURVIVAL_POINTER,
   ENGINEERING_STUDIES, OUTAGE_CAP_SUFFIX,
-  ITC_TAX_BASIS_CAVEAT, BASIS_PROPOSED_SHORT, BASIS_ENGINE_SHORT, SPINNING_RESERVE_NOTE,
+  ITC_TAX_BASIS_CAVEAT, MACRS_CLASSES_NOTE, INTERCONNECTION_NOT_INCLUDED_NOTE, BASIS_PROPOSED_SHORT, BASIS_ENGINE_SHORT, SPINNING_RESERVE_NOTE,
 } from '../content/disclaimers.js';
 import { LABELS } from '../content/ui.js';
 import { scanBanned } from '../content/banned.js';
@@ -127,6 +127,8 @@ export function buildProposalCopy(result, assumptions, opts) {
   const headDiscPayback = cf && cf.discounted_payback_years !== undefined
     ? () => claimOf('customer_finance.discounted_payback_years', joinCav(upper, pvMoney), () => discText(cf.discounted_payback_years, Number(cf.capex_total_usd) <= 0))
     : () => claimOf('finance.discounted_payback_years', joinCav(upper, pvMoney), (v) => discText(v, result.finance.payback_note === 'no_outlay'));
+  const icLine = (result.finance.capex_lines ?? []).find((l) => l && l.id === 'interconnection');
+  const icZero = icLine ? Number(icLine.cost_usd) === 0 : false;
   const spinFrac = Number(result.labels?.spinning_reserve_fraction);
   const spinClaim = spinFrac > 0 ? [claimOf('labels.spinning_reserve_fraction', null, () => SPINNING_RESERVE_NOTE(formatPct(spinFrac)))] : [];
   const taxStatus = assumptions?.tax_status ?? result.assumptions?.tax_status;
@@ -252,6 +254,7 @@ export function buildProposalCopy(result, assumptions, opts) {
       TAX_STATUS_NOTES[taxStatus] ?? TAX_STATUS_NOTES.unstated,
       'Financial figures are not tax advice; a CPA or qualified tax adviser should review them.',
       ...(capexCav ? [`Capital-cost caution: ${capexCav}`] : []),
+      ...(icZero ? [INTERCONNECTION_NOT_INCLUDED_NOTE] : []),
       ...stamp],
     econClaims);
 
@@ -268,13 +271,21 @@ export function buildProposalCopy(result, assumptions, opts) {
   // One fact feeds both the solar claim caveat and the Incentives paragraph (v1-feedback #1).
   const solarDeadlineText = solarDenied ? SOLAR_DEADLINE_DENIED : solarBinding ? SOLAR_DEADLINE_BINDING : bocAfterCutoff ? SOLAR_DEADLINE_AFTER_BOC : SOLAR_ITC_DEADLINE;
   const rateText = (r) => (r.reasons ?? []).filter(isRateCode).map((c) => ITC_RATE_TEXT[c]).filter(Boolean).join('; ');
-  const itcBasisShort = BASIS_ENGINE_SHORT; // per-technology amounts always come from finance.itc (engine cost basis)
+  const cfTech = (tech) => (Array.isArray(cf?.itc_by_tech) ? cf.itc_by_tech.find((x) => x && x.tech === tech) : null);
   const itcClaim = (tech, label, eligible) => {
     const node = itc[tech];
-    incClaims.push(claimOf(`finance.itc.${tech}.amount_usd`, joinCav(tech === 'solar' ? `${ITC_ADVISER_CAVEAT} ${solarDeadlineText}` : ITC_ADVISER_CAVEAT, warnCav('ITC_ELECTIVE_PAY_DC_VERIFY')), (v) =>
-      eligible
-        ? `Estimated ${label} tax credit, eligible: ${formatUsd(v)} ${itcBasisShort} (${formatPct(node.rate)} of the eligible cost${rateText(node) ? `; ${rateText(node)}` : ''})`
-        : `${label[0].toUpperCase()}${label.slice(1)} tax credit, not eligible under the dates and attestations entered: ${formatUsd(v)} ${itcBasisShort}${reasonText(node) ? ` because ${reasonText(node)}` : ''}`));
+    const at = cfTech(tech); // v3.1: per-technology amounts at the proposed price come only from customerFinance.itc_by_tech
+    const cav = joinCav(tech === 'solar' ? `${ITC_ADVISER_CAVEAT} ${solarDeadlineText}` : ITC_ADVISER_CAVEAT, at ? ITC_TAX_BASIS_CAVEAT : null, warnCav('ITC_ELECTIVE_PAY_DC_VERIFY'));
+    const amount = at ? at.itc_usd : undefined;
+    const itcBasisShort = at ? BASIS_PROPOSED_SHORT : BASIS_ENGINE_SHORT;
+    const rateTxt = at ? formatPct(at.rate) : formatPct(node.rate);
+    const key = at ? `customer_finance.itc_by_tech.${tech}.itc_usd` : `finance.itc.${tech}.amount_usd`;
+    incClaims.push(claimOf(key, cav, (v0) => {
+      const v = at ? amount : v0;
+      return eligible
+        ? `Estimated ${label} tax credit, eligible: ${formatUsd(v)} ${itcBasisShort} (${rateTxt} of the eligible cost${at ? ` basis of ${formatUsd(at.basis_usd)}` : ''}${rateText(node) ? `; ${rateText(node)}` : ''})`
+        : `${label[0].toUpperCase()}${label.slice(1)} tax credit, not eligible under the dates and attestations entered: ${formatUsd(v)} ${itcBasisShort}${reasonText(node) ? ` because ${reasonText(node)}` : ''}`;
+    }));
   };
   if (hasPv) itcClaim('solar', 'solar', solarElig);
   if (hasBess) itcClaim('storage', 'storage', storElig);
@@ -283,12 +294,17 @@ export function buildProposalCopy(result, assumptions, opts) {
   } else {
     incClaims.push(claimOf('finance.itc.total_usd', joinCav(ITC_ADVISER_CAVEAT, warnCav('ITC_ELECTIVE_PAY_DC_VERIFY')), (v) => `Estimated total tax credit ${BASIS_ENGINE_SHORT}: ${formatUsd(v)}`));
   }
+  const macrsClasses = Array.isArray(cf?.macrs_classes) ? cf.macrs_classes : (Array.isArray(result.finance.macrs_classes) ? result.finance.macrs_classes : null);
+  const macrsEnergy = macrsClasses?.find((c) => c && c.class === 'energy');
+  const macrsOther = macrsClasses?.find((c) => c && c.class === 'non_energy');
+  const macrsText = macrsEnergy && macrsOther ? MACRS_CLASSES_NOTE(macrsEnergy.years, macrsOther.years) : null;
   const incParas = [
     'Tax-credit eligibility depends on technology, the construction start date, the placed-in-service date and compliance attestations. Confirm with a qualified tax advisor.',
     QUALIFIED_REVIEWERS.tax.statement,
     ...(hasPv ? [solarDeadlineText] : []),
     TAX_STATUS_NOTES[taxStatus] ?? TAX_STATUS_NOTES.unstated,
     assumptions?.itc?.feoc_attested ? FEOC_ATTESTED_NOTE : FEOC_NOT_ATTESTED_NOTE,
+    ...(macrsText ? [macrsText] : []),
     ...(present.has('ITC_ELECTIVE_PAY_DC_VERIFY') ? [WARNING_TEXT.ITC_ELECTIVE_PAY_DC_VERIFY] : []),
   ];
   add('incentives', 'Incentives', incParas, incClaims);

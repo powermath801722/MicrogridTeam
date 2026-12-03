@@ -2,6 +2,14 @@
 
 Owner: `product-manager`. Written from passing test evidence. Agents never deploy; Netlify deploys when a human pushes to `main`.
 
+## v3.1 (2026-12-03)
+
+- Study page: optional inputs for spinning reserve (%), utility-side interconnection cost (USD) and the MACRS class for genset, controls, isolation and interconnection (5/7/15 yr).
+- Engine: a genset started only for spinning reserve now serves load, then charges the battery; only the remainder is dumped (fuel unchanged). Lower worst-case outage fuel on Bayview, Riverside and Tampa; survival unchanged at the default.
+- Finance: solar and storage stay on 5-yr MACRS [S30 M]; genset, controls, isolation and interconnection default to 7-yr (user, V). New `interconnection` capex line (default $0, excluded from the ITC basis, V). The proposal states ITC by technology at the proposed price.
+- Default samples are tax-exempt, so their NPVs are unchanged; taxable owners see a slightly lower NPV (about $1.6k–1.9k on the samples).
+- Gate: `npm run check` 56 files, 1,277 passed, 2 todo; build, secret scan, headers OK; `npm run test:e2e` 40/40; `validate.py` PASS.
+
 ## v3 (unreleased): CI
 
 - The Playwright smoke test (40 checks, incl. `page.pdf()` and 360 px) now runs in GitHub Actions as the `e2e` job; run it locally with `npm run test:e2e`. `playwright` 1.63.0 is pinned as a devDependency; Chromium is cached on that version; artifacts upload on failure only (3 days). `npm test` stays browser-free.

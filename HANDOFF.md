@@ -1,6 +1,6 @@
 # Handoff: MicrogridTeam (course Step 12)
 
-Last updated 2026-12-03 (v3 pushed). To continue in a new Claude Code chat, paste the prompt in §5.
+Last updated 2026-12-03 (v3.1 pushed). To continue in a new Claude Code chat, paste the prompt in §5.
 
 ## 1. Status
 
@@ -33,6 +33,7 @@ Release gate on `main`, checked on a clean `npm ci`:
   - Still running or to check: spinning reserve in islanded hours (V2-15: new optional assumption `assumptions.genset.spinning_reserve_fraction`, default 0.10 user/V; changes results, so goldens must be re-pinned after reviewing the before/after table); `financeAtPrice` contingency exclusion.
   - Then: run `npm run check`, `npm run test:e2e`, `python3 scripts/team/validate.py`; add a short v3 section to `app/docs/v2-build-report.md` and `app/docs/release-notes.md`; one push.
   - Backlog found in v3: 5-year MACRS applied to genset/controls (overstates the shield for taxable owners); per-technology ITC at the price; utility-side interconnection line.
+- **v3.1 pushed:** v3 backlog done (MACRS by class, ITC by technology at price, interconnection line, reserve-only genset output serves load, Study inputs, ADR 0002). See `app/docs/v2-build-report.md` §v3.1 for results, human decisions and what is left.
 - **Saving usage:** no extra agents; QA steps run by the main session with commands; short replies.
 
 ## 2. Next steps (12D)
@@ -76,4 +77,4 @@ Release gate on `main`, checked on a clean `npm ci`:
 
 Start a new Claude Code session on claude.ai/code with **only** `powermath801722/MicrogridTeam` selected (not Experts21, so `orchestrator` resolves to Maya). Then paste:
 
-> Read `HANDOFF.md` and `CLAUDE.md` in powermath801722/MicrogridTeam (branch `main`). v1, v2, v2.1 and v3 are built, tested and pushed; the live site is https://experts21microgrid.netlify.app. Read `app/docs/v2-build-report.md` (sections v2.1 and v3) for what was done and what is left. Ask me what to work on next. Rules: one push to `main` per round so Netlify builds once; save usage (no extra agents, run QA checks with commands, short replies); never deploy yourself; agents and skills are generated from `scripts/team/spec.py`.
+> Read `HANDOFF.md` and `CLAUDE.md` in powermath801722/MicrogridTeam (branch `main`). v1, v2, v2.1, v3 and v3.1 are built, tested and pushed; the live site is https://experts21microgrid.netlify.app. Read `app/docs/v2-build-report.md` (sections v2.1, v3 and v3.1) for what was done and what is left. Ask me what to work on next. Rules: one push to `main` per round so Netlify builds once; save usage (no extra agents, run QA checks with commands, short replies); never deploy yourself; agents and skills are generated from `scripts/team/spec.py`.

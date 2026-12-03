@@ -562,3 +562,60 @@ describe('REG v3 customer-finance claims and spinning reserve', () => {
     expect(scanBanned(t)).toEqual([]);
   });
 });
+
+describe('REG v3.1 at-price ITC by technology, MACRS classes, interconnection, spinning reserve', () => {
+  const CLS = [
+    { class: 'energy', years: 5, source: 'S30', basis_usd: 1, schedule: [] },
+    { class: 'non_energy', years: 7, source: 'user', basis_usd: 1, schedule: [] },
+  ];
+  const CF = {
+    basis: 'proposed_price', capex_total_usd: 1234567, itc_usd: 300000, npv_usd: 1, irr: 0.05, simple_payback_years: 10, discounted_payback_years: 12,
+    itc_by_tech: [{ tech: 'solar', basis_usd: 400000, rate: 0.3, itc_usd: 120000 }, { tech: 'storage', basis_usd: 600000, rate: 0.3, itc_usd: 180000 }],
+    macrs_classes: CLS,
+  };
+  const inc = (c) => c.sections.find((s) => s.id === 'incentives');
+  const eco = (c) => c.sections.find((s) => s.id === 'economics');
+  it('REG v3.1 per-technology ITC states the proposed price and sums to the total', () => {
+    const c = build(makeFixtureResult(), ASSUME, { customerFinance: CF });
+    const s = inc(c).claims.find((x) => x.resultKey === 'customer_finance.itc_by_tech.solar.itc_usd');
+    const b = inc(c).claims.find((x) => x.resultKey === 'customer_finance.itc_by_tech.storage.itc_usd');
+    expect(s.text).toContain('$120,000 at the proposed price'); expect(s.text).toContain('$400,000');
+    expect(b.text).toContain('$180,000 at the proposed price');
+    expect(s.caveat).toContain('contingency is counted in the price but not in the tax-credit'); expect(b.caveat).toMatch(/qualified tax adviser should confirm/);
+    expect(inc(c).claims.some((x) => x.resultKey === 'finance.itc.solar.amount_usd')).toBe(false);
+    expect(CF.itc_by_tech.reduce((a, t) => a + t.itc_usd, 0)).toBe(CF.itc_usd);
+    expect(inc(c).claims.find((x) => x.resultKey === 'customer_finance.itc_usd').text).toContain('$300,000');
+    expect(inc(c).claims.map((x) => x.text).join(' ')).not.toMatch(/at the engine cost basis/);
+    const fb = build(makeFixtureResult(), ASSUME, { customerFinance: { ...CF, itc_by_tech: undefined } });
+    expect(inc(fb).claims.find((x) => x.resultKey === 'finance.itc.solar.amount_usd').text).toContain('at the engine cost basis');
+    expect(scanBanned(allText(c))).toEqual([]);
+  });
+  it('REG v3.1 MACRS classes sentence', () => {
+    const c = build(makeFixtureResult(), ASSUME, { customerFinance: CF });
+    const t = inc(c).paragraphs.join(' ');
+    expect(t).toContain('5-year class for solar and storage'); expect(t).toContain('7-year class for the generator, controls, isolation device and utility interconnection');
+    expect(t).toContain('Confirm with a tax adviser.');
+    const r = makeFixtureResult(); r.finance.macrs_classes = [CLS[0], { ...CLS[1], years: 15 }];
+    expect(inc(build(r, ASSUME)).paragraphs.join(' ')).toContain('15-year class for the generator');
+    expect(inc(build(makeFixtureResult(), ASSUME)).paragraphs.join(' ')).not.toMatch(/MACRS/);
+    expect(D.MACRS_CLASSES_NOTE(5, 7)).not.toMatch(/\$\d/);
+    const g = GLOSSARY.find((x) => x.term === 'MACRS').definition;
+    expect(g).not.toMatch(/qualifying energy property\./); expect(g).toMatch(/Solar and storage use the 5-year class/);
+  });
+  it('REG v3.1 interconnection costs not included when the line is $0', () => {
+    const r = makeFixtureResult(); r.finance.capex_lines = [{ id: 'interconnection', cost_usd: 0 }];
+    expect(eco(build(r, ASSUME)).paragraphs.filter((p) => /Utility interconnection and upgrade costs are not included/.test(p))).toHaveLength(1);
+    expect(eco(build(r, ASSUME)).paragraphs.join(' ')).toMatch(/from the utility/);
+    const p = makeFixtureResult(); p.finance.capex_lines = [{ id: 'interconnection', cost_usd: 50000 }];
+    expect(allText(build(p, ASSUME))).not.toMatch(/not included in the capital cost/);
+    expect(allText(build(makeFixtureResult(), ASSUME))).not.toMatch(/not included in the capital cost/);
+  });
+  it('REG v3.1 spinning reserve serves load first, then charges the battery, remainder dumped', () => {
+    const r = makeFixtureResult(); r.labels.spinning_reserve_fraction = 0.1;
+    const t = allText(build(r, ASSUME));
+    expect(t).toMatch(/serves the load first, then charges the battery; only the remainder is dumped/);
+    expect(t).toMatch(/minimum load/);
+    expect(t).not.toMatch(/reserve-only[^.]*dumped/i);
+    expect(scanBanned(t)).toEqual([]);
+  });
+});

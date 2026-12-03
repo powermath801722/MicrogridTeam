@@ -160,3 +160,28 @@ Every money figure and every grid-connected figure is unchanged on all four samp
 **Human decisions:** accept or replace the unsourced 10 % spinning reserve (a microgrid controls engineer should confirm it in an islanding study); have a qualified tax adviser review `tax-basis-note.md`.
 
 **Left for later:** a UI input for the spinning-reserve fraction; 5-year MACRS applied to genset and controls (overstates the shield for taxable owners); per-technology ITC at the price; a utility-side interconnection line; reserve-only genset output could displace PV instead of being dumped; ADR 0002 still lists `spinning_reserve_fraction` under the design; the e2e CI job has not yet run on GitHub.
+
+## v3.1 (2026-12-03): v3 backlog
+
+Lean round: four builders, QA by the main session with commands.
+
+| Item | Owner | What changed | Test |
+|---|---|---|---|
+| Reserve-only genset output | dispatch-optimization-engineer | Shared `placeReserveCommit` (outage.js) used by `simulateOutages` and `islandedStep`: min-load output replaces battery discharge, then PV (capped so the hour still holds its reserve), then charges the battery; remainder dumped. Fuel unchanged. r = 0 identical to v3 | `spinning-reserve.test.js` REG v4 (balance property ×3 seeds, hand cases B/D/E, cap case, r = 0 pins) |
+| MACRS by class | economics-finance-analyst | 7-yr and 15-yr HY rows (IRS Pub. 946 Table A-1, M); energy property 5-yr [S30 M]; non-energy lines on `assumptions.macrs.non_energy_class_years` (5/7/15, default 7, user, V); 0.5 × ITC basis reduction on the energy class only; `Result.finance.macrs_classes` | `finance.v31.test.js` (12): class 5 + no interconnection reproduces the old cost-basis NPV/IRR/schedule bit for bit on 4 samples |
+| ITC by technology at the price | economics-finance-analyst, proposal-copywriter | `financeAtPrice` returns `itc_by_tech`; copy states per-technology ITC at the proposed price, fallback labelled at cost basis | `finance.v31.test.js`, `copy.test.js` REG v3.1 |
+| Utility interconnection line | economics-finance-analyst, proposal-copywriter | `assumptions.capex.interconnection_usd` (default 0, user, V), capex line `interconnection`, excluded from ITC basis, non-energy MACRS class; copy notes when it is $0 | `finance.v31.test.js`, `copy.test.js` REG v3.1 |
+| Study inputs | frontend-engineer | Spinning reserve %, interconnection USD, MACRS class select | `studyModel.test.js` (3) |
+| ADR 0002 | dispatch-optimization-engineer | `spinning_reserve_fraction` path corrected to `assumptions.genset.*` | doc |
+
+**Before → after (default 10 % reserve):** outage fuel max Bayview 238.5 → 225.2 gal, Riverside 1,339.0 → 1,307.2, Tampa 99.7 → 87.9; Bayview worst start 6187/204 h → 5035/226 h; Riverside 4843/106 → 4843/107; survival and N-1 unchanged. Survival is no longer monotone in the reserve fraction (a reserve commit now acts like cycle charging; Riverside r = 0.5: 0.0919 → 0.0945).
+
+**NPV:** default samples are tax-exempt → unchanged. Taxable (21 %) at cost basis: Bayview −369,985 → −371,661; Harbor −356,845 → −358,491; Riverside −441,709 → −443,298; Tampa −532,192 → −533,868 (hand check: 0.21 × $192,975 controls × (0.8316 − 0.7902) ≈ $1,676).
+
+Goldens re-pinned by the main session with these reasons recorded (`tests/golden/hashes.test.mjs`, `spinning-reserve.test.js` PRE_V215).
+
+**Gate:** `npm run check` 56 files, 1,277 passed, 7 skipped, 2 todo; build, secret scan and headers OK; `npm run test:e2e` 40/40; `validate.py` PASS.
+
+**Human decisions:** a tax adviser should confirm the 7-yr default, the interconnection treatment (customer-paid utility-owned upgrades may not be depreciable; 48E qualified interconnection property ≤5 MW AC not modelled) and the price basis; a controls engineer should confirm charging the battery from a reserve-committed genset and the 10 % reserve.
+
+**Left for later:** `index.js` unwraps capex Quantities, so a `quote` source shows as the default source on capex lines (provenance is correct); `isolation_device_usd` has no schema bound; Study render test for the new fields; proposal scope row for the interconnection line; e2e CI job runs on GitHub with this push. New source to add to the bibliography (human): IRS Publication 946, Appendix A, Table A-1.

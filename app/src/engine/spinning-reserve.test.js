@@ -50,13 +50,14 @@ const sha = (x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest(
 const numeric = (x) => ({ hourly: x.hourly, monthly: x.monthly, annual: x.annual, outage: x.outage, yearly: x.yearly, emissions: x.emissions, finance: x.finance });
 const withR = (a, r) => ({ ...a, genset: { spinning_reserve_fraction: q(r, 'fraction', 'user') } });
 
-// sha256 of the numeric Result sections (hourly, monthly, annual, outage, yearly, emissions, finance) computed with the
-// engine BEFORE V2-15 (no reserve rule). r = 0 must reproduce them bit for bit.
+// sha256 of the numeric Result sections (hourly, monthly, annual, outage, yearly, emissions, finance) at r = 0.
+// Originally the pre-V2-15 engine; re-pinned in v3.1 (2026-12-03) because finance gained MACRS classes and the
+// interconnection line. The non-finance r = 0 identity with v3 is guarded separately by V3_R0_NONFIN below.
 const PRE_V215 = {
-  'bayview-clinic': '7bd61c8a139a32fee06a1dc772d6d32c25799eb8a13232aa56b09556d5985b55',
-  'harbor-school': 'c60bfed1fc99f6d34aa2b9364cd891960b1c43d3fd6bf1a1a20c89410a46c24d',
-  'riverside-water': '082e98d3f6bd4c1a043b7880bc1243949d7bd55146fc7712ffd62f17630635d2',
-  'tampa-outpatient-real': '56e4adae52518ae542921e9dfdba3fe239f4064e9c034296bc8a96e14d6686ee',
+  'bayview-clinic': 'e5316475766c825b83a88ffb05fc3255507f3bf2343a52b724503b8506023fd2',
+  'harbor-school': '09cc3e7a1af083c7da23277c7561a8470ced4b464f553184635cc619f59efb98',
+  'riverside-water': '3122530d98b1959b92b287cd3d67c2aacff5bf35bf2fbc4308d1341d4da59737',
+  'tampa-outpatient-real': 'b3cb906021385366755a727f66a0f1f445a92b866ddd1345611d78a2754c9bc1',
 };
 
 // v4: sha256 of the non-finance sections (hourly, monthly, annual, outage, emissions) at r = 0 computed with the v3

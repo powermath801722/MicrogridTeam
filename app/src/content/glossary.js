@@ -15,7 +15,7 @@ export const GLOSSARY = Object.freeze([
   { term: 'Upper bound', definition: 'The best case under ideal assumptions. Real results are expected to be lower.' },
   { term: 'ITC', definition: 'Investment tax credit for qualifying solar and storage. Eligibility depends on technology, construction start date, placed-in-service date and compliance flags. Confirm with a qualified tax advisor.' },
   { term: 'FEOC', definition: 'Foreign entity of concern rules that restrict credits for equipment with prohibited foreign content. This study records an attestation and cannot verify supply chains.' },
-  { term: 'MACRS', definition: 'Modified Accelerated Cost Recovery System: the tax depreciation schedule used for qualifying energy property.' },
+  { term: 'MACRS', definition: 'Modified Accelerated Cost Recovery System: the tax depreciation schedule for business equipment, by recovery class. Solar and storage use the 5-year class; other equipment such as the generator and controls uses the class stated in the proposal. Confirm with a tax adviser.' },
   { term: 'NPV', definition: 'Net present value: the sum of discounted yearly cash flows over the study horizon. Positive means the discounted benefits exceed discounted costs under the assumptions used.' },
   { term: 'IRR', definition: 'Internal rate of return: the discount rate at which NPV is zero. Shown as n/a when cash flows never change sign.' },
   { term: 'Payback', definition: 'Years until cumulative cash flow turns positive. Shown as never within horizon when it does not, and as no up-front outlay when there is no outlay to recover.' },
