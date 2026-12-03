@@ -52,6 +52,7 @@ Release gate on `main`, checked on a clean `npm ci`:
 - Agents in `.claude/agents/` and skills in `.claude/skills/` are **generated**. Edit `scripts/team/spec.py`, run `python3 scripts/team/build.py`, then run `python3 scripts/team/validate.py`, which must print PASS.
 - `docs/` and `docs/sources.md` are read-only inputs. Agents report new sources in their reports; they never edit the bibliography.
 - **Never deploy to Netlify without the user's explicit go-ahead.**
+- **Save Netlify credits:** every push to `main` that touches deployed files triggers a build. Batch a round's changes into one push. `netlify.toml` `ignore` skips the build when a push only changes non-deployed files (`app/docs/`, `app/tests/`, `course/`, `HANDOFF.md`, `README.md`, `.claude/`, `knowledge/`, `scripts/`, `docs/artifacts/`).
 - Every fixed defect gets a regression test. The golden hash pins in `app/tests/golden/` are re-pinned only by QA, after checking that the change was intended.
 
 ## 4. Environment notes (claude.ai/code cloud sessions)

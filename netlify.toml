@@ -10,6 +10,12 @@
   command = "npm run build"
   publish = "dist"
   functions = "netlify/functions"
+  # Skip the build (no build minutes/credits) when a push changes nothing that is deployed.
+  # Runs from `base` (app/). Exit 0 = skip. Deployed inputs: app/ except app/docs and app/tests,
+  # the top-level docs/*.md (the server-side Q&A index), and this file. Changes only to
+  # app/docs/, app/tests/, course/, docs/artifacts/, HANDOFF.md, README.md, .claude/,
+  # knowledge/ or scripts/ do not rebuild. If the cached ref is missing, git fails and Netlify builds.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../docs ../netlify.toml ':(exclude)docs' ':(exclude)tests' ':(exclude)../docs/artifacts'"
 
 [build.environment]
   NODE_VERSION = "22"
