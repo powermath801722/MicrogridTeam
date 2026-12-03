@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "node scripts/e2e.mjs",
     "check": "npm test && npm run build && npm run check:secrets && npm run check:headers",
     "check:secrets": "node -e \"const f='scripts/scan-secrets.mjs';if(!require('fs').existsSync(f)){console.error('[check] MISSING app/'+f+' (owner: devops-release-engineer). The secret scan cannot be skipped.');process.exit(1)}\" && node scripts/scan-secrets.mjs",
     "check:headers": "node -e \"const f='scripts/check-headers.mjs';if(!require('fs').existsSync(f)){console.error('[check] MISSING app/'+f+' (owner: devops-release-engineer). The header check cannot be skipped.');process.exit(1)}\" && node scripts/check-headers.mjs"
@@ -31,6 +32,7 @@
     "@vitejs/plugin-react": "5.2.0",
     "axe-core": "4.14.1",
     "jsdom": "27.4.0",
+    "playwright": "1.63.0",
     "smol-toml": "1.9.1",
     "vite": "7.3.8",
     "vitest": "5.1.2"

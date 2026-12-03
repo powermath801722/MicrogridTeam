@@ -45,7 +45,6 @@ export const ASK_COPY = Object.freeze({
   title: 'Ask the project documents',
   disclaimer: 'Answers come only from the project documents and may be incomplete; not legal, tax or engineering advice.',
   privacy:
-    'Privacy: only the text of your question is sent, through this site\'s server function, to the Anthropic API to draft an answer from the project documents. ' +
-    'Your site data and uploaded files are not sent. Do not type personal, confidential or customer-identifying information into the question.',
+    'Questions are sent to our server and to Anthropic to generate the answer. Do not enter or paste site data, customer names or other personal information into a question. The site data and files in your study are not sent with your question.',
   refusal: 'I can\'t answer that from the project documents.',
 });

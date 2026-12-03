@@ -119,7 +119,7 @@ const B = {
   'design.genset.f1_gal_per_kwh': [0, 0.5],
   'design.genset.min_load_ratio': [0, 1],
   'design.genset.test_hours_per_yr': [0, 100],
-  'design.genset.spinning_reserve_fraction': [0, 1],
+  'design.genset.spinning_reserve_fraction': [0, 0.5], // legacy alias of assumptions.genset.spinning_reserve_fraction (V2-15)
   'design.genset.nfpa110_class': [0, 720],
   'design.dispatch.export_cap_kw': [0, 100000],
   // assumptions
@@ -153,6 +153,7 @@ const B = {
   'assumptions.resilience_value.usd_per_kwh_unserved': [0, 1000],
   'assumptions.emissions.diesel_kg_co2_per_gal': [0, 50],
   'assumptions.pricing.markup': [0, 0.4],
+  'assumptions.genset.spinning_reserve_fraction': [0, 0.5], // V2-15; 0 disables the islanded reserve rule
 };
 
 export const BOUNDS = Object.freeze(
@@ -177,7 +178,9 @@ const QU = [
   ['design.genset.f1_gal_per_kwh', 'gal/kWh'],
   ['design.genset.min_load_ratio', 'fraction'],
   ['design.genset.test_hours_per_yr', 'h/yr'],
-  ['design.genset.spinning_reserve_fraction', 'fraction'],
+  // Legacy (pre-V2-15) location: optional, accepted and validated when present, used only when
+  // assumptions.genset.spinning_reserve_fraction is absent. `null: true` = no default Quantity in the design.
+  ['design.genset.spinning_reserve_fraction', 'fraction', { null: true }],
   ['assumptions.horizon_years', 'yr', { int: true }],
   ['assumptions.discount_rate', 'fraction'],
   ['assumptions.tax_rate', 'fraction'],
@@ -208,10 +211,13 @@ const QU = [
   ['assumptions.resilience_value.usd_per_kwh_unserved', 'USD/kWh-unserved'],
   ['assumptions.emissions.diesel_kg_co2_per_gal', 'kg/gal'],
   ['assumptions.pricing.markup', 'fraction'],
+  ['assumptions.genset.spinning_reserve_fraction', 'fraction'],
 ];
 
 /** path -> { unit, null, int } for every Quantity field, in defaults/provenance order. */
 const OPTIONAL_ASSUMPTION_QUANTITY = 'assumptions.capex.bess_fire_fraction_outdoor';
+// V2-15: optional (back-compat); absent means the default (DEFAULT_SPINNING_RESERVE_FRACTION in defaults.js).
+const OPTIONAL_SPINNING_RESERVE = 'assumptions.genset.spinning_reserve_fraction';
 const OUTDOOR_FIRE_DEFAULT = Object.freeze({ value: 0.03, unit: 'fraction', source: 'user', note: 'V: low end of the docs/07 §7.1 3 to 8 % range (itself V). Filled by normalizeAssumptions when absent. Replace with a vendor or fire-protection-engineer quote.' });
 
 export const QUANTITY_FIELDS = Object.freeze(
@@ -753,7 +759,9 @@ export function validateDesign(design, site, assumptions) {
     certifications(errors, gs.certifications, 'design.genset.certifications');
     if (gs.nfpa110_level !== undefined && gs.nfpa110_level !== null) oneOf(errors, gs.nfpa110_level, 'design.genset.nfpa110_level', NFPA110_LEVELS);
     if (gs.nfpa110_class !== undefined && gs.nfpa110_class !== null) num(errors, gs.nfpa110_class, 'design.genset.nfpa110_class');
-    for (const k of ['f0_gal_per_h_per_kw', 'f1_gal_per_kwh', 'min_load_ratio', 'test_hours_per_yr', 'spinning_reserve_fraction']) quantity(errors, design, `design.genset.${k}`);
+    for (const k of ['f0_gal_per_h_per_kw', 'f1_gal_per_kwh', 'min_load_ratio', 'test_hours_per_yr']) quantity(errors, design, `design.genset.${k}`);
+    // Legacy optional field (V2-15 moved it to assumptions.genset); validated only when present.
+    if (gs.spinning_reserve_fraction !== undefined) quantity(errors, design, 'design.genset.spinning_reserve_fraction');
     if (okR) {
       if (gs.source === 'none' && gs.rated_kw > 0) errors.push(vErr('CONSTRAINT', 'design.genset.source', 'design.genset.source is "none" but rated_kw is greater than 0.'));
       if ((gs.source === 'existing' || gs.source === 'new') && gs.rated_kw <= 0) errors.push(vErr('CONSTRAINT', 'design.genset.rated_kw', `design.genset.rated_kw must be greater than 0 when source is "${gs.source}".`));
@@ -814,7 +822,11 @@ export function validateAssumptions(a) {
     if (!path.startsWith('assumptions.')) continue;
     // Back-compat: the outdoor fire fraction is optional (older files lack it); checked only when present.
     if (path === OPTIONAL_ASSUMPTION_QUANTITY && (a.capex === undefined || !isObj(a.capex) || a.capex.bess_fire_fraction_outdoor == null)) continue;
+    if (path === OPTIONAL_SPINNING_RESERVE && (!isObj(a.genset) || a.genset.spinning_reserve_fraction == null)) continue;
     quantity(errors, a, path);
+  }
+  if (a.genset !== undefined && a.genset !== null && !isObj(a.genset)) {
+    errors.push(vErr('TYPE', 'assumptions.genset', 'assumptions.genset must be an object when present.'));
   }
   for (const grp of ['escalation', 'degradation', 'capex', 'om', 'replacements', 'fuel', 'itc', 'macrs', 'resilience_value', 'emissions', 'pricing']) {
     if (!isObj(a[grp])) errors.push(vErr('REQUIRED', `assumptions.${grp}`, `assumptions.${grp} is required.`));
@@ -1032,7 +1044,8 @@ export function normalizeDesign(design) {
       permit_non_emergency_tier4: g.permit_non_emergency_tier4 === undefined ? false : g.permit_non_emergency_tier4,
       nfpa110_level: g.nfpa110_level ?? null,
       nfpa110_class: g.nfpa110_class ?? null,
-      ...pickQ(g, ['test_hours_per_yr', 'spinning_reserve_fraction']),
+      ...pickQ(g, ['test_hours_per_yr']),
+      ...(g.spinning_reserve_fraction !== undefined ? pickQ(g, ['spinning_reserve_fraction']) : {}), // legacy, kept only when present
       ...certs(g),
     },
     dispatch: { islanded_strategy: di.islanded_strategy ?? null, peak_shaving: di.peak_shaving ?? null, allow_export: di.allow_export ?? null, export_cap_kw: di.export_cap_kw ?? null },
@@ -1077,6 +1090,8 @@ export function normalizeAssumptions(a) {
     resilience_value: { enabled: g('resilience_value').enabled === undefined ? false : g('resilience_value').enabled, ...pickQ(g('resilience_value'), ['usd_per_kwh_unserved']) },
     emissions: pickQ(g('emissions'), ['diesel_kg_co2_per_gal']),
     pricing: pickQ(g('pricing'), ['markup']),
+    // V2-15: optional group, kept only when present (absent means the default).
+    ...(isObj(x.genset) ? { genset: pickQ(x.genset, ['spinning_reserve_fraction']) } : {}),
   };
 }
 

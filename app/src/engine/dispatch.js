@@ -37,6 +37,7 @@
 import { EngineError, warn } from './errors.js';
 import { batteryStep, equivalentFullCycles } from './battery.js';
 import { gensetStep, gensetMayRun } from './genset.js';
+import { holdSpinningReserve, reserveFraction, OUTAGE_TOL_KW } from './outage.js';
 
 const N = 8760;
 export const BALANCE_TOL_KWH = 1e-6;
@@ -403,15 +404,21 @@ export function gridStep(state, inputs, ctx) {
 }
 
 /**
- * One islanded hour (ADR §3.6), critical load only. state = { e_kwh, fuel_gal }; ctx = { battery, genset, strategy }.
+ * One islanded hour (ADR §3.6), critical load only. state = { e_kwh, fuel_gal };
+ * ctx = { battery, genset, strategy, spinning_reserve_fraction = 0 }.
  * The hour model is IDENTICAL to outage.js simulateOutages (same batteryStep/gensetStep calls in the same order;
  * asserted by dispatch.test.js): grid-forming check -> PV -> BESS (allow_below_floor) -> genset LF/CC -> surplus
- * charges the BESS only if it did not discharge -> rest curtailed.
+ * charges the BESS only if it did not discharge -> rest curtailed -> spinning reserve (V2-15, outage.js
+ * holdSpinningReserve: same function, so the rule cannot drift). A reserve-only genset commitment is booked in
+ * genset_kw and dumped in curtail_kw (energy balance holds). Extra outputs (additive): reserve_kw (r x demand),
+ * reserve_held (false = the hour counts as unserved for survival, even when unserved_kw is 0). An hour survives iff
+ * unserved_kw <= 1e-9 && reserve_held (same test as simulateOutages).
  */
 export function islandedStep(state, { pv_kw, critical_kw }, ctx) {
   const bat = ctx.battery && ctx.battery.present ? ctx.battery : null;
   const gen = ctx.genset && ctx.genset.present ? ctx.genset : null;
   const strat = ctx.strategy === 'CC' ? 'CC' : 'LF';
+  const rsv = reserveFraction(ctx.spinning_reserve_fraction);
   // Grace F-04: grid-forming battery = present && kw > 0 && grid_forming !== false (identical rule in outage.js).
   const batGfm = !!(bat && bat.kw > 0 && bat.grid_forming !== false);
   const genGfm = !!(gen && gen.rated_kw > 0);
@@ -420,15 +427,15 @@ export function islandedStep(state, { pv_kw, critical_kw }, ctx) {
   const flows = { pv_used_kw: 0, bess_charge_kw: 0, bess_discharge_kw: 0, bess_aux_kw: bat ? bat.aux_kw : 0, genset_kw: 0, curtail_kw: 0 };
   if (!batGfm && !genGfm) {
     flows.curtail_kw = pv_kw;
-    return { state_next: { e_kwh: e, fuel_gal: fuel }, flows, served_kw: 0, unserved_kw: critical_kw };
+    return { state_next: { e_kwh: e, fuel_gal: fuel }, flows, served_kw: 0, unserved_kw: critical_kw, reserve_kw: 0, reserve_held: true };
   }
   const demand = critical_kw + flows.bess_aux_kw;
   const pvUsed = pv_kw < demand ? pv_kw : demand;
   flows.pv_used_kw = pvUsed;
   let need = demand - pvUsed;
   let unserved = 0;
+  let discharged = 0, genExcess = 0;
   if (need > 0) {
-    let discharged = 0;
     if (batGfm) {
       const r = batteryStep(bat, e, need, { allow_below_floor: true });
       e = r.e_kwh_next;
@@ -440,6 +447,7 @@ export function islandedStep(state, { pv_kw, critical_kw }, ctx) {
       const g = gensetStep(gen, fuel, need, strat);
       fuel = g.fuel_gal_next;
       flows.genset_kw = g.p_kw;
+      genExcess = g.excess_kw;
       need -= g.p_kw;
       if (g.excess_kw > 0) {
         if (discharged === 0 && batGfm) {
@@ -460,6 +468,20 @@ export function islandedStep(state, { pv_kw, critical_kw }, ctx) {
       flows.curtail_kw = surplus - r.charge_kw;
     } else flows.curtail_kw = surplus;
   }
+  // reserve_held: true when r = 0; with r > 0, false for an hour with unserved load (no headroom left) or a short reserve.
+  let held = !(rsv > 0 && unserved > OUTAGE_TOL_KW);
+  if (rsv > 0 && held) {
+    const h = holdSpinningReserve(rsv, demand, bat, batGfm, e, discharged, gen, genGfm, flows.genset_kw, genExcess, fuel);
+    fuel = h.fuel_gal_next;
+    held = h.held;
+    if (h.commit_kw > 0) {
+      flows.genset_kw += h.commit_kw;
+      flows.curtail_kw += h.commit_kw;
+    }
+  }
   const unservedCrit = unserved < critical_kw ? unserved : critical_kw;
-  return { state_next: { e_kwh: e, fuel_gal: fuel }, flows, served_kw: critical_kw - unservedCrit, unserved_kw: unserved };
+  return {
+    state_next: { e_kwh: e, fuel_gal: fuel }, flows, served_kw: critical_kw - unservedCrit, unserved_kw: unserved,
+    reserve_kw: rsv * demand, reserve_held: held,
+  };
 }

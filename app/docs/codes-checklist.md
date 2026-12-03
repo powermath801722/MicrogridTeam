@@ -49,4 +49,4 @@ Status key (from `docs/sources.md`): H = primary source checked; M = confirm bef
 
 ## 3. What a PE must still confirm (not modelled in v1)
 
-Protection coordination and short-circuit (inverter fault current is far below a synchronous machine, docs/01); arc flash; islanded stability with high PV and genset minimum load; spinning reserve (not enforced in islanded hours, per wave-3 digest); NEC 705 busbar / interconnection-point check; NEC 702 load calculation; NFPA 110 Level and Class; NFPA 855 siting and spacing; structural review for roof or carport PV.
+Protection coordination and short-circuit (inverter fault current is far below a synchronous machine, docs/01); arc flash; islanded stability with high PV and genset minimum load; spinning reserve (v3: a 10 % of load headroom, user assumption, status V, is enforced in islanded hours; the value needs confirmation in an islanding stability study); NEC 705 busbar / interconnection-point check; NEC 702 load calculation; NFPA 110 Level and Class; NFPA 855 siting and spacing; structural review for roof or carport PV.

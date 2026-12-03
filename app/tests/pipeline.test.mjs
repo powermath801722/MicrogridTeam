@@ -202,10 +202,10 @@ describe('tampa-outpatient-real [REQ-DAT-03]: sanity, cross-checks against docs/
     expect(r.annual.bill_before_usd).toBeLessThan(94900);
   }, 60000);
 
-  it('sanity: survival 1.0, N-1 (without genset) 0.9112, not genset-dependent, warnings list, tier label', () => {
+  it('sanity: survival 1.0, N-1 (without genset) 0.9097 (v3: 10 % spinning reserve, V2-15), not genset-dependent, warnings list, tier label', () => {
     expect(r.ok).toBe(true);
     expect(r.outage.fraction_survived).toBe(1);
-    expect(r.outage.fraction_survived_without_genset).toBeCloseTo(0.9112, 4);
+    expect(r.outage.fraction_survived_without_genset).toBeCloseTo(0.9097, 4);
     expect(r.outage.genset_dependent).toBe(false);
     expect(r.outage.goal.pass).toBe(true);
     expect(r.labels.load_tier).toBe('modelled'); // v1-feedback #9/#13: modelled from public NREL ComStock data, was 'synthetic'

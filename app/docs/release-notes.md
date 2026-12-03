@@ -2,6 +2,10 @@
 
 Owner: `product-manager`. Written from passing test evidence. Agents never deploy; Netlify deploys when a human pushes to `main`.
 
+## v3 (unreleased): CI
+
+- The Playwright smoke test (40 checks, incl. `page.pdf()` and 360 px) now runs in GitHub Actions as the `e2e` job; run it locally with `npm run test:e2e`. `playwright` 1.63.0 is pinned as a devDependency; Chromium is cached on that version; artifacts upload on failure only (3 days). `npm test` stays browser-free.
+
 ## v1.0.0
 
 **Scope:** see `requirements.md`. 58 requirements (51 original plus 7 added in the wave-4 fix round) across engine, economics, site data, dashboard, proposal, cited Q&A, resources, security and build, plus 12 negative requirements. The traceability table (`requirements.md` section 6) maps every REQ and NEG to a test with status. Two GAP rows remain: REQ-DAT-04 (should) and REQ-BLD-03 (README deploy steps, a document check). PARTIAL rows list their gaps in the table.
@@ -85,6 +89,14 @@ Source: `v1-feedback.md` (15 items, owner review of the live Tampa real-data sam
 - Genset fail-to-start is still not modelled; N-1 is a single-failure check only.
 - Incentive, code and safety text is not legal, tax or engineering sign-off (tax adviser, PE, AHJ).
 - Tests for the back-compat path of the optional outdoor fire fraction were not identified in the diff (possible GAP, QA).
+
+## v3.0.0
+
+- Spinning reserve: 10 % of load (user assumption, unverified) is held in islanded hours; survival figures are slightly lower where it binds (Tampa N-1 91.1 % → 91 %, Bayview 3.3 % → 2.0 %). Money figures unchanged.
+- Ask page warns, before you type, that questions go to Anthropic and not to enter personal data.
+- Optional NFPA 110 Class field on the Study form switches on the fuel-tank check.
+- The proposal's total tax credit and discounted payback are stated at the proposed price; contingency is no longer counted in the tax-credit or depreciation basis.
+- The browser smoke test runs in CI.
 
 ## v2.1.0: economics at the proposed price
 

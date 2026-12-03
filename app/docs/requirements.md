@@ -117,7 +117,7 @@ Capacity at year y = 1 − calendar fade (default 1.5 %/yr) × y − cycle fade 
 
 **Priority:** must · **Version:** v1 · **Owner:** storage-generation-modeler · **Module:** `src/engine/genset.js` · **Source:** [S21 M], [S56 H]; docs/05 §5.1, 5.5
 
-Fuel use is F = F0 × rated_kW + F1 × P_gen (diesel defaults F0 0.0066 gal/h/kW, F1 0.068 gal/kWh; natural-gas defaults per docs/05). Output P_gen ∈ {0} ∪ [min_ratio × rated, rated] with min_ratio default 0.30. Tank size (gal) is required; fuel inventory is tracked hourly and the genset stops when the tank is empty. A spinning-reserve headroom (10 % of load) is **not** enforced in v1 and is deferred to V2-15 (finding D-07; the 10 % was never sourced to a standard); the proposal and the dashboard state that no spinning reserve is modelled in islanded hours.
+Fuel use is F = F0 × rated_kW + F1 × P_gen (diesel defaults F0 0.0066 gal/h/kW, F1 0.068 gal/kWh; natural-gas defaults per docs/05). Output P_gen ∈ {0} ∪ [min_ratio × rated, rated] with min_ratio default 0.30. Tank size (gal) is required; fuel inventory is tracked hourly and the genset stops when the tank is empty. A spinning-reserve headroom (10 % of load) was **not** enforced in v1; **v3 enforces it** (V2-15 done 2026-12-03: optional `assumptions.genset.spinning_reserve_fraction`, default 0.10 user/V, [0, 0.5], 0 disables; same rule in dispatch.islandedStep and outage.js; test `src/engine/spinning-reserve.test.js`). Originally deferred to V2-15 (finding D-07; the 10 % was never sourced to a standard); the proposal and the dashboard state that no spinning reserve is modelled in islanded hours.
 
 **Acceptance criteria**
 

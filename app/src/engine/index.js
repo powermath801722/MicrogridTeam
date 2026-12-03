@@ -25,7 +25,7 @@ import { simulateOutages, MAX_OUTAGE_H } from './outage.js';
 import { computeItc } from './incentives.js';
 import { buildCapexLines, runFinance, checkCapexGuards } from './finance.js';
 import { computeEmissions, emissionsWarnings, EGRID2023 } from './emissions.js';
-import { DEFAULT_LABELS } from '../data/defaults.js';
+import { DEFAULT_LABELS, DEFAULT_SPINNING_RESERVE_FRACTION } from '../data/defaults.js';
 
 export const ENGINE_VERSION = '1.0.0';
 const N = 8760;
@@ -46,12 +46,12 @@ function batteryParamsFor(bess, soh) {
   return { ...p, grid_forming: bess.grid_forming !== false };
 }
 
-function gensetParamsFor(g, rated_kw, tank_gal) {
+function gensetParamsFor(g, rated_kw, tank_gal, spinning_reserve_fraction) {
   if (!(rated_kw > 0)) return null;
   return makeGensetParams({
     rated_kw, tank_gal, fuel: g.fuel, f0_gal_per_h_per_kw: g.f0_gal_per_h_per_kw, f1_gal_per_kwh: g.f1_gal_per_kwh,
     min_load_ratio: g.min_load_ratio, dispatch_mode: g.dispatch_mode, permit_non_emergency_tier4: g.permit_non_emergency_tier4 === true,
-    spinning_reserve_fraction: g.spinning_reserve_fraction, test_hours_per_yr: g.test_hours_per_yr,
+    spinning_reserve_fraction, test_hours_per_yr: g.test_hours_per_yr, // V2-15 resolved value (informational here)
     nfpa110_class: g.nfpa110_class ?? null, // Grace F-07 / Henrik: tank-hours check vs NFPA 110 Class [S51 M], user/V
   });
 }
@@ -109,17 +109,33 @@ function toPlain(x, path) {
 }
 
 /**
+ * V2-15 (Hana D-07): effective spinning-reserve fraction. assumptions.genset.spinning_reserve_fraction when present,
+ * else the legacy design.genset.spinning_reserve_fraction when present, else the default (0.10, user, V).
+ * Returns { value, from: 'assumptions' | 'design' | 'default' }. Inputs are already validated to [0, 0.5].
+ */
+export function resolveSpinningReserve(D, A) {
+  const a = A && A.genset ? A.genset.spinning_reserve_fraction : undefined;
+  if (typeof a === 'number') return { value: a, from: 'assumptions' };
+  const d = D && D.genset ? D.genset.spinning_reserve_fraction : undefined;
+  if (typeof d === 'number') return { value: d, from: 'design' };
+  return { value: DEFAULT_SPINNING_RESERVE_FRACTION, from: 'default' };
+}
+
+/**
  * Exact sufficient condition (fast mode only): the genset alone serves every islanded hour of every start for
- * duration_h hours. Requires rated_kw >= max(critical) + battery aux, and the smallest tank at any start hour >=
+ * duration_h hours. Requires rated_kw >= (1 + r) x (max(critical) + battery aux) (r = spinning-reserve fraction, V2-15:
+ * the genset alone then holds headroom rated - served >= r x demand, and a reserve-only commitment burns at most the
+ * full-rated rate), and the smallest tank at any start hour >=
  * duration_h × full-rated fuel rate (f0·rated + f1·rated, which bounds LF and CC burn). PV and battery only reduce
  * the genset's request (outage.js hour model: PV -> BESS -> genset), so every start survives and unserved = 0.
  */
-export function gensetCoversOutage(genset, battery, critical_kw, fuel_start_gal, duration_h) {
+export function gensetCoversOutage(genset, battery, critical_kw, fuel_start_gal, duration_h, spinning_reserve_fraction = 0) {
   if (!genset || !genset.present) return false;
   let peak = 0;
   for (let h = 0; h < N; h++) if (critical_kw[h] > peak) peak = critical_kw[h];
   const aux = battery && battery.present ? battery.aux_kw : 0;
   if (!(genset.rated_kw >= peak + aux)) return false;
+  if (spinning_reserve_fraction > 0 && !(genset.rated_kw >= (1 + spinning_reserve_fraction) * (peak + aux))) return false;
   let minFuel = Infinity;
   for (let h = 0; h < N; h++) if (fuel_start_gal[h] < minFuel) minFuel = fuel_start_gal[h];
   return minFuel >= duration_h * (genset.f0 * genset.rated_kw + genset.f1 * genset.rated_kw);
@@ -207,7 +223,14 @@ function compose(site, design, assumptions, options) {
   const gen = D.genset;
   const genRated = gen.source === 'none' ? 0 : gen.rated_kw;
   const battery1 = batteryParamsFor(bess, 1);
-  const genset = gensetParamsFor(gen, genRated, gen.tank_gal);
+  const rsvRes = resolveSpinningReserve(D, A);
+  const rsv = rsvRes.value;
+  if (rsvRes.from === 'default') {
+    // Traceability: the default applied without an input Quantity, so list it in provenance explicitly.
+    provenance.push({ key: 'assumptions.genset.spinning_reserve_fraction', label: DEFAULT_LABELS['assumptions.genset.spinning_reserve_fraction'],
+      value: rsv, unit: 'fraction', source: 'user' });
+  }
+  const genset = gensetParamsFor(gen, genRated, gen.tank_gal, rsv);
   if (genset) {
     let critPeak = 0;
     for (let h = 0; h < N; h++) if (crit.critical_kw[h] > critPeak) critPeak = crit.critical_kw[h];
@@ -235,7 +258,7 @@ function compose(site, design, assumptions, options) {
   let fuelBefore = 0, gensetKwhBefore = 0;
   let baselineImport = load;
   if (site.existing_genset && site.existing_genset.rated_kw > 0) {
-    const gb = gensetParamsFor({ ...gen, dispatch_mode: 'emergency_only', permit_non_emergency_tier4: false }, site.existing_genset.rated_kw, site.existing_genset.tank_gal);
+    const gb = gensetParamsFor({ ...gen, dispatch_mode: 'emergency_only', permit_non_emergency_tier4: false }, site.existing_genset.rated_kw, site.existing_genset.tank_gal, rsv);
     const tb = testSchedule({ calendar, test_hours_per_yr: gen.test_hours_per_yr });
     const rb = runDispatch({ calendar, load_kw: load, pv_ac_kw: zero, genset: gb, rate_index, tariff,
       dispatch: { peak_shaving: false, allow_export: false, export_cap_kw: 0 }, test_hours: tb });
@@ -265,8 +288,9 @@ function compose(site, design, assumptions, options) {
   const outageArgs = {
     pv_ac_kw: pv1.ac_kw, critical_kw: crit.critical_kw, e_start_kwh: d1.e_start_kwh, fuel_start_gal: d1.fuel_start_gal,
     battery: battery1, genset, strategy: dispatchCfg.islanded_strategy, duration_h, max_duration_h: maxD,
+    spinning_reserve_fraction: rsv, // V2-15; the N-1 run below inherits it via the spread
   };
-  const computeOutage = () => (fast && gensetCoversOutage(genset, battery1, crit.critical_kw, d1.fuel_start_gal, duration_h)
+  const computeOutage = () => (fast && gensetCoversOutage(genset, battery1, crit.critical_kw, d1.fuel_start_gal, duration_h, rsv)
     ? coveredOutage(duration_h, maxD)
     : simulateOutages(outageArgs));
   const lazy = fast && options._lazy_outage === true;
@@ -348,12 +372,13 @@ function compose(site, design, assumptions, options) {
   if (A.resilience_value && A.resilience_value.enabled && !lazy) {
     // Baseline resilience: existing genset only (no PV/BESS). Assumes one design-duration outage per year (open item).
     const gb = site.existing_genset && site.existing_genset.rated_kw > 0
-      ? gensetParamsFor({ ...gen, dispatch_mode: 'emergency_only', permit_non_emergency_tier4: false }, site.existing_genset.rated_kw, site.existing_genset.tank_gal)
+      ? gensetParamsFor({ ...gen, dispatch_mode: 'emergency_only', permit_non_emergency_tier4: false }, site.existing_genset.rated_kw, site.existing_genset.tank_gal, rsv)
       : null;
     const fuel0 = new Float64Array(N);
     if (gb) fuel0.fill(gb.tank_gal);
     const ob = simulateOutages({ pv_ac_kw: zero, critical_kw: crit.critical_kw, e_start_kwh: zero, fuel_start_gal: fuel0,
-      battery: null, genset: gb, strategy: dispatchCfg.islanded_strategy, duration_h, max_duration_h: duration_h });
+      battery: null, genset: gb, strategy: dispatchCfg.islanded_strategy, duration_h, max_duration_h: duration_h,
+      spinning_reserve_fraction: rsv });
     unservedAvoided = Math.max(0, ob.unserved_critical_kwh_mean - out.unserved_critical_kwh_mean);
   }
   const fin = runFinance({
@@ -427,6 +452,8 @@ function compose(site, design, assumptions, options) {
       load_tier: tier.tier, screening: tier.screening, pv_source_label: pv1.source_label,
       load_source_label: loadSourceLabel(site.load.source_label),
       demand_savings_basis: 'upper bound (perfect foresight)', survival_caveat_key: 'tmy_deterministic_no_genset_failures',
+      // V2-15 copy contract: when > 0 the proposal states the reserve held in islanded hours (user assumption, V).
+      spinning_reserve_fraction: rsv,
     },
     hourly, monthly, annual, outage,
     yearly: yearly.map((r) => ({

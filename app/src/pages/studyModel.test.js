@@ -94,3 +94,20 @@ describe('REG v1-feedback #13: modelled load tier', () => {
     expect(tierOf(form, bay)).toBe('modelled');
   });
 });
+
+describe('REG v3 NFPA 110 Class field', () => {
+  it('REG v3 NFPA 110 Class field reaches the design', () => {
+    const b = fakeBundle();
+    const f = formFromBundle(b);
+    expect(buildInputs({ ...f, gensetSource: 'new', nfpaClass: '48' }, b, null).design.genset.nfpa110_class).toBe(48);
+    expect(buildInputs({ ...f, gensetSource: 'new', nfpaClass: '0.083' }, b, null).design.genset.nfpa110_class).toBe(0.083);
+    expect(buildInputs({ ...f, gensetSource: 'new', nfpaClass: 'other', nfpaClassOther: '72' }, b, null).design.genset.nfpa110_class).toBe(72);
+  });
+  it('blank stays null', () => {
+    const b = fakeBundle();
+    const f = formFromBundle(b);
+    expect(f.nfpaClass).toBe('');
+    expect(buildInputs({ ...f, gensetSource: 'new', nfpaClass: '' }, b, null).design.genset.nfpa110_class).toBeNull();
+    expect(buildInputs({ ...f, gensetSource: 'new', nfpaClass: 'other', nfpaClassOther: '' }, b, null).design.genset.nfpa110_class).toBeNull();
+  });
+});

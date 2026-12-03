@@ -11,6 +11,7 @@ export const LIBRARIES = [
   { name: 'vite', version: '7.3.8', kind: 'dev', purpose: 'Dev server and production bundler', docs_url: 'https://vite.dev/guide/' },
   { name: '@vitejs/plugin-react', version: '5.2.0', kind: 'dev', purpose: 'JSX transform and Fast Refresh for Vite', docs_url: 'https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react' },
   { name: 'vitest', version: '5.1.2', kind: 'dev', purpose: 'Test runner', docs_url: 'https://vitest.dev/guide/' },
+  { name: 'playwright', version: '1.63.0', kind: 'dev', purpose: 'Browser smoke test (Chromium), run by npm run test:e2e and CI', docs_url: 'https://playwright.dev/docs/intro' },
   { name: 'jsdom', version: '27.4.0', kind: 'dev', purpose: 'DOM environment for component tests', docs_url: 'https://github.com/jsdom/jsdom' },
   { name: '@testing-library/react', version: '16.3.3', kind: 'dev', purpose: 'Render and query React components in tests', docs_url: 'https://testing-library.com/docs/react-testing-library/intro/' },
   { name: '@testing-library/dom', version: '10.4.2', kind: 'dev', purpose: 'DOM queries (peer of the React testing library)', docs_url: 'https://testing-library.com/docs/dom-testing-library/intro/' },
@@ -18,10 +19,10 @@ export const LIBRARIES = [
   { name: '@testing-library/user-event', version: '14.6.13', kind: 'dev', purpose: 'Realistic keyboard and mouse events in tests', docs_url: 'https://testing-library.com/docs/user-event/intro/' },
   { name: 'axe-core', version: '4.14.1', kind: 'dev', purpose: 'Automated accessibility checks', docs_url: 'https://github.com/dequelabs/axe-core' },
   { name: 'smol-toml', version: '1.9.1', kind: 'dev', purpose: 'Parse netlify.toml in configuration tests', docs_url: 'https://github.com/squirrelchat/smol-toml' },
+  { name: 'Playwright', version: null, kind: 'platform', purpose: 'Chromium browser used by the smoke test (cached in CI)', docs_url: 'https://playwright.dev/docs/browsers' },
   { name: 'Node.js 22', version: '22', kind: 'platform', purpose: 'Runtime for the build, tests and Netlify Functions', docs_url: 'https://nodejs.org/docs/latest-v22.x/api/' },
   { name: 'Netlify Functions', version: null, kind: 'platform', purpose: 'Server-side Q&A and live PVWatts endpoints', docs_url: 'https://docs.netlify.com/functions/overview/', source_id: 'S45', status: 'H' },
   { name: 'Netlify file-based configuration (netlify.toml)', version: null, kind: 'platform', purpose: 'Build, redirects and security headers', docs_url: 'https://docs.netlify.com/configure-builds/file-based-configuration/' },
-  { name: 'Playwright', version: null, kind: 'platform', purpose: 'Browser smoke tests (installed globally, not a package dependency)', docs_url: 'https://playwright.dev/docs/intro' },
 ];
 
 export const DATA_SOURCES = [

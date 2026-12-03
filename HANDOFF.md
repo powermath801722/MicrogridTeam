@@ -1,6 +1,6 @@
 # Handoff: MicrogridTeam (course Step 12)
 
-Last updated 2026-12-03. To continue in a new Claude Code chat, paste the prompt in §5.
+Last updated 2026-12-03 (v3 pushed). To continue in a new Claude Code chat, paste the prompt in §5.
 
 ## 1. Status
 
@@ -24,6 +24,16 @@ Release gate on `main`, checked on a clean `npm ci`:
 - `course/step-12-prompts.md` now marks each part of its prompts **[course]** or **[deeper]**.
 - `course/all-step-prompts.md` has deeper microgrid versions of Steps 3–11.
 - `docs/artifacts/real/` holds real public data, used as the 4th sample site `tampa-outpatient-real`: NREL ComStock 2018 Tampa outpatient load [S57] and Tampa Electric GSD January 2026 tariff [S58–S59].
+
+## 1b. v2.1 and v3 (2026-12-03)
+
+- **v2.1 pushed (9a138e3):** proposal economics at the proposed price (D-v2-2); `modelled` tier accepted (D-v2-1). See `app/docs/v2-build-report.md` §v2.1.
+- **v3 done and pushed (one push):** see `app/docs/v2-build-report.md` §v3. Notes kept below for history:
+  - Done in the working tree: Ask-page privacy warning (security F-1); optional NFPA 110 Class field on Study; incentives total and discounted payback at the proposed price in the copy; tax-basis note `app/docs/tax-basis-note.md` (contingency excluded from the ITC/MACRS basis; all conclusions M/V, needs a tax adviser); browser smoke test in CI (`npm run test:e2e`, CI job `e2e`, Chromium cached, artifacts on failure only, 3 days).
+  - Still running or to check: spinning reserve in islanded hours (V2-15: new optional assumption `assumptions.genset.spinning_reserve_fraction`, default 0.10 user/V; changes results, so goldens must be re-pinned after reviewing the before/after table); `financeAtPrice` contingency exclusion.
+  - Then: run `npm run check`, `npm run test:e2e`, `python3 scripts/team/validate.py`; add a short v3 section to `app/docs/v2-build-report.md` and `app/docs/release-notes.md`; one push.
+  - Backlog found in v3: 5-year MACRS applied to genset/controls (overstates the shield for taxable owners); per-technology ITC at the price; utility-side interconnection line.
+- **Saving usage:** no extra agents; QA steps run by the main session with commands; short replies.
 
 ## 2. Next steps (12D)
 

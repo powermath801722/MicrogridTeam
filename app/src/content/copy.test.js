@@ -304,8 +304,8 @@ describe('REG fix round v1', () => {
     expect(allText(build(makeFixtureResult(), ASSUME))).toContain(D.GENSET_RELIABILITY_CAVEAT);
   });
   it('REG Viktor-F-1 Q&A privacy copy', () => {
-    expect(UI.ASK_COPY.privacy).toMatch(/only the text of your question is sent/);
-    expect(UI.ASK_COPY.privacy).toMatch(/Do not type personal/);
+    expect(UI.ASK_COPY.privacy).toMatch(/Questions are sent to our server and to Anthropic/);
+    expect(UI.ASK_COPY.privacy).toMatch(/Do not enter or paste site data, customer names or other personal information/);
   });
   it('REG Elena ITC codes: reasons text and RATE_* on eligible results', () => {
     const base = (reasons, rate = 0) => { const r = makeFixtureResult({ itcEligible: false }); r.finance.itc.solar = { basis_usd: 1, rate, amount_usd: rate, reasons }; return r; };
@@ -520,7 +520,45 @@ describe('REG v2.1 D-v2-2 customer-facing economics basis', () => {
     expect(ec.find((x) => x.resultKey === 'finance.irr').text).toContain('at the engine cost basis');
     expect(ec.filter((x) => x.resultKey === 'finance.npv_usd')).toHaveLength(1);
     expect(allText(c)).not.toContain('what the customer pays)');
-    expect(c.costBasisNote).toMatch(/tax basis is the price paid/);
+    expect(c.costBasisNote).toMatch(/Contingency is counted in the price but not in the tax-credit or depreciation basis until it is spent on eligible work/);
     expect(scanBanned(allText(c))).toEqual([]);
+  });
+});
+
+describe('REG v3 customer-finance claims and spinning reserve', () => {
+  const CF = { basis: 'proposed_price', capex_total_usd: 1234567, itc_usd: 200000, npv_usd: 31337, irr: 0.0642, simple_payback_years: 11.8, discounted_payback_years: 15.2 };
+  const inc = (c) => c.sections.find((s) => s.id === 'incentives').claims;
+  const eco = (c) => c.sections.find((s) => s.id === 'economics').claims;
+  it('REG v3 incentives at the proposed price', () => {
+    const c = build(makeFixtureResult(), ASSUME, { customerFinance: CF });
+    const t = inc(c).find((x) => x.resultKey === 'customer_finance.itc_usd');
+    expect(t.text).toContain('at the proposed price'); expect(t.text).toContain('$200,000');
+    expect(t.caveat).toContain("contingency is counted in the price but not in the tax-credit or depreciation basis until it is spent on eligible work"); expect(t.caveat).toMatch(/qualified tax adviser should confirm/);
+    expect(inc(c).some((x) => x.resultKey === 'finance.itc.total_usd')).toBe(false);
+    expect(inc(c).find((x) => x.resultKey === 'finance.itc.solar.amount_usd').text).toMatch(/30\.0%|30%/);
+    const n = build(makeFixtureResult(), ASSUME);
+    expect(inc(n).find((x) => x.resultKey === 'finance.itc.total_usd').text).toContain('at the engine cost basis');
+    expect(allText(n)).not.toContain("until it is spent on eligible work. A qualified");
+    expect(scanBanned(allText(c))).toEqual([]);
+  });
+  it('REG v3 discounted payback stated', () => {
+    const c = build(makeFixtureResult(), ASSUME, { customerFinance: CF });
+    expect(eco(c).find((x) => x.resultKey === 'customer_finance.discounted_payback_years').text).toMatch(/discounted payback at the proposed price.*15\.2 years/);
+    const never = build(makeFixtureResult(), ASSUME, { customerFinance: { ...CF, discounted_payback_years: null } });
+    expect(eco(never).find((x) => x.resultKey === 'customer_finance.discounted_payback_years').text).toContain('never within horizon');
+    const none = build(makeFixtureResult(), ASSUME, { customerFinance: { ...CF, discounted_payback_years: null, capex_total_usd: 0 } });
+    expect(eco(none).find((x) => x.resultKey === 'customer_finance.discounted_payback_years').text).toContain('no up-front outlay');
+    const n = build(makeFixtureResult(), ASSUME);
+    expect(eco(n).find((x) => x.resultKey === 'finance.discounted_payback_years').text).toMatch(/at the engine cost basis.*11\.2 years/);
+    expect(scanBanned(allText(c))).toEqual([]);
+  });
+  it('REG v3 spinning reserve note', () => {
+    const r = makeFixtureResult(); r.labels.spinning_reserve_fraction = 0.1;
+    const t = allText(build(r, ASSUME));
+    expect(t).toContain('Spinning reserve of 10% of load is held in islanded hours (user assumption, unverified).');
+    expect(allText(build(makeFixtureResult(), ASSUME))).not.toMatch(/spinning reserve/i);
+    const z = makeFixtureResult(); z.labels.spinning_reserve_fraction = 0;
+    expect(allText(build(z, ASSUME))).not.toMatch(/spinning reserve/i);
+    expect(scanBanned(t)).toEqual([]);
   });
 });

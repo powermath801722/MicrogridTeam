@@ -1,3 +1,4 @@
+import { ASK_COPY } from '../content/ui.js';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
@@ -54,7 +55,7 @@ describe('REG Ruth F-4 owner tax status', () => {
 describe('REG Viktor F-1 Q&A privacy notice', () => {
   it('REG F-1 renders a privacy notice under the disclaimer', () => {
     renderApp('/ask');
-    expect(screen.getByTestId('ask-privacy').textContent).toMatch(/privacy/i);
+    expect(screen.getByTestId('ask-privacy').textContent).toMatch(/sent to our server and to Anthropic/);
   });
 });
 
@@ -130,5 +131,13 @@ describe('REG final-pass answer label, withheld answer and CSV data_year', () =>
     await userEvent.setup().selectOptions(await screen.findByLabelText('Load source'), 'csv');
     fireEvent.change(screen.getByLabelText(/Hourly interval CSV/), { target: { files: [new File(['a'], 'y.csv', { type: 'text/csv' })] } });
     expect((await screen.findByTestId('csv-year-note')).textContent).toMatch(/file year 2024 mapped to simulation year 2019; January and February weekdays shift by one day/i);
+  });
+});
+
+describe('REG v3 Ask page privacy warning', () => {
+  it('REG v3 Ask page privacy warning shown before input', () => {
+    renderApp('/ask');
+    expect(screen.getByLabelText('Your question')).toHaveValue('');
+    expect(screen.getByTestId('ask-privacy').textContent).toBe(ASK_COPY.privacy);
   });
 });

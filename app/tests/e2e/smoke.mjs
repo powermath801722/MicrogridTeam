@@ -1,6 +1,6 @@
-// Playwright smoke test. SCRIPT ONLY: not run by vitest (not named *.test.*), not in package.json.
+// Playwright smoke test. SCRIPT ONLY: not run by vitest (not named *.test.*). Run it with `npm run test:e2e` (CI job `e2e`).
 // Usage:  cd app && npm run build && node tests/e2e/smoke.mjs        (starts `npx vite preview` itself on port 4179)
-// Uses the GLOBALLY installed playwright via createRequire (no devDependency added). /api/ask is mocked; no API keys; no real network.
+// Uses the GLOBALLY installed playwright via createRequire (scripts/e2e.mjs points NODE_PATH at the pinned playwright devDependency). /api/ask is mocked; no API keys; no real network.
 // Covers: home -> sample-site run -> dashboard; proposal; Resources; Q&A with mocked /api/ask; 360 px horizontal-scroll check on every route.
 // Exit code 0 = all checks passed, 1 = at least one failed. Owner: qa-test-engineer (Hana).
 import { createRequire } from 'node:module';

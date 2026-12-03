@@ -20,13 +20,16 @@ import { loadSampleSite, SAMPLE_SITES } from '../../src/data/sample-site/index.j
 import { runAnalysis } from '../../src/engine/index.js';
 
 const PINS = {
-  'bayview-clinic': '9b79150a6fe519ef7fe0faac1d3e46538859ebb0d7fc9601065ed31aec19aea6',
-  'harbor-school': '30a7db2400a3dffc5d295b8947d03542c78fa4fca42669acb01a917ddf2e3ca2',
-  'riverside-water': '072f984ee5532e16b4c110eb71fbb399236e1fcd09e68078578c8cb2747e3d02',
+  // v3 re-pin (2026-12-03, main session QA): V2-15 spinning reserve 10 % (user, V) in islanded hours. Only resilience
+  // figures moved (survival, N-1, worst start, outage fuel); all money and grid-connected figures identical
+  // (dispatch-optimization-engineer before/after table); labels gained spinning_reserve_fraction; provenance row moved to assumptions.genset.
+  'bayview-clinic': '548a5d1823741c7f808504699a40884b30d43b4d9a11769ab730e911d922c4e3',
+  'harbor-school': '891dfa641a4840697b56ef50929fa138480f6ea6550a8f494667a25a9cc4fe08',
+  'riverside-water': '659ed6c7a8394309c493168758eee9497476d3ceb5562d895d912048c62ee86d',
   // ADDED 2026-12-02: 4th sample site (NREL ComStock 2018 [S57] load, TECO GSD Jan 2026 [S58] tariff). Checked before pinning
   // (pipeline.test.mjs 'tampa-outpatient-real'): load 795,853 kWh, peak 227.36 kW, energy rate 0.04403, bill-before $94,863.81
   // (independently recomputed from the CSV), survival 1.0, N-1 0.9112. Hash reproduced independently of Sam's report.
-  'tampa-outpatient-real': '6ebc6006de95d1ecbd23401678c936637ef049033cd0a2044a779550d16b9e8e',
+  'tampa-outpatient-real': 'e06a85ac5964522c012ee8ff37bda1ce7ddf8576331f821c5fbe48b309fae293',
 };
 const sha = (x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 

@@ -34,6 +34,9 @@ function taxRatePctOf(a) {
 }
 
 /** Form values (all strings or booleans) from a loaded bundle. Economics overrides start blank = use defaults. */
+/** NFPA 110 Class choices (hours of run time on stored fuel). 0.083 h = Class 0.083 (5 min). Status V; the PE/AHJ sets the Class. */
+export const NFPA110_CLASS_CHOICES = ['0.083', '0.25', '2', '6', '48'];
+
 export function formFromBundle(b) {
   const { site, design, assumptions } = b;
   const ex = site.existing_genset;
@@ -79,6 +82,8 @@ export function formFromBundle(b) {
     gensetFuel: str(g.fuel || (ex && ex.fuel) || 'diesel'),
     gensetMode: str(g.dispatch_mode || 'emergency_only'),
     gensetPermitTier4: Boolean(g.permit_non_emergency_tier4),
+    nfpaClass: g.nfpa110_class === null || g.nfpa110_class === undefined ? '' : NFPA110_CLASS_CHOICES.includes(String(g.nfpa110_class)) ? String(g.nfpa110_class) : 'other',
+    nfpaClassOther: g.nfpa110_class === null || g.nfpa110_class === undefined || NFPA110_CLASS_CHOICES.includes(String(g.nfpa110_class)) ? '' : String(g.nfpa110_class),
     strategy: str((design.dispatch && design.dispatch.islanded_strategy) || 'LF'),
     peakShaving: design.dispatch ? design.dispatch.peak_shaving !== false : true,
     allowExport: design.dispatch ? design.dispatch.allow_export !== false : true,
@@ -139,6 +144,8 @@ export const FIELD_PATHS = {
   gensetFuel: 'design.genset.fuel',
   gensetMode: 'design.genset.dispatch_mode',
   gensetPermitTier4: 'design.genset.permit_non_emergency_tier4',
+  nfpaClass: 'design.genset.nfpa110_class',
+  nfpaClassOther: 'design.genset.nfpa110_class',
   strategy: 'design.dispatch.islanded_strategy',
   boc: 'assumptions.itc.begin_construction',
   pis: 'assumptions.itc.placed_in_service',
@@ -270,6 +277,7 @@ export function buildInputs(form, base, csv) {
     fuel: form.gensetFuel,
     dispatch_mode: form.gensetMode,
     permit_non_emergency_tier4: form.gensetMode === 'economic' ? form.gensetPermitTier4 : false,
+    nfpa110_class: form.gensetSource === 'none' ? null : form.nfpaClass === 'other' ? num(form.nfpaClassOther) : form.nfpaClass === '' ? null : num(form.nfpaClass),
   };
   design.dispatch = { ...design.dispatch, islanded_strategy: form.strategy, peak_shaving: form.peakShaving, allow_export: form.allowExport };
 

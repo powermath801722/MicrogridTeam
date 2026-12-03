@@ -124,25 +124,28 @@ describe('financeAtPrice (D-v2-2)', () => {
     expect(financeAtPrice(r, [...displayed(r, 0.15, 0.1)]).itc_usd).toBe(0);
   });
 
-  it('REG v2.1 contingency is allocated pro rata', () => {
-    const r = run('bayview-clinic', TAXABLE_ITC);
-    const f = r.finance;
-    const lines = displayed(r, 0.15, 0.1);
-    const cont = lines.find((l) => l.key === 'contingency');
-    expect(cont && cont.price_usd).toBeGreaterThan(0);
-    const p = financeAtPrice(r, lines);
-    const others = lines.filter((l) => l.key !== 'contingency');
-    const L = others.reduce((s, l) => s + l.price_usd, 0);
-    expect(p.capex_total_usd).toBeCloseTo(L + cont.price_usd, 6);
-    const techOf = Object.fromEntries(f.capex_lines.map((l) => [l.id, l.itc_tech]));
-    const sum = (tech) => others.filter((l) => techOf[l.key] === tech).reduce((s, l) => s + l.price_usd, 0);
-    const k = 1 + cont.price_usd / L;
-    const expected = sum('solar') * k * f.itc.solar.rate + sum('storage') * k * f.itc.storage.rate;
-    expect(p.itc_usd).toBeCloseTo(expected, 6);
-    // Contingency raises ITC vs the same lines without it, and lowers NPV (price > tax value recovered).
-    const pNo = financeAtPrice(r, others);
-    expect(p.itc_usd).toBeGreaterThan(pNo.itc_usd);
-    expect(p.npv_usd).toBeLessThan(pNo.npv_usd);
+  it('REG v3 contingency excluded from ITC and MACRS basis', () => {
+    // Unspent contingency is not a cost (app/docs/tax-basis-note.md Q2): year-0 outflow only.
+    const C = 150000;
+    for (const ov of [null, TAXABLE_ITC]) {
+      const r = run('bayview-clinic', ov);
+      const lines = displayed(r);
+      const p0 = financeAtPrice(r, lines);
+      const p1 = financeAtPrice(r, [...lines, { key: 'contingency', price_usd: C }]);
+      expect(p1.itc_usd).toBe(p0.itc_usd); // ITC unchanged by contingency
+      expect(p1.capex_total_usd - p0.capex_total_usd).toBe(C); // capex rises by exactly C
+      if (ov === null) {
+        // Tax-exempt owner: no shield, so NPV falls by exactly C at t = 0.
+        expect(r.finance.tax_status).toBe('tax_exempt');
+        expect(p0.npv_usd - p1.npv_usd).toBeCloseTo(C, 6);
+      } else {
+        expect(p0.itc_usd).toBeGreaterThan(0);
+        // Taxable: no extra MACRS shield either, so NPV still falls by exactly C.
+        expect(p0.npv_usd - p1.npv_usd).toBeCloseTo(C, 6);
+      }
+      // Contingency 0 gives identical results.
+      expect(financeAtPrice(r, [...lines, { key: 'contingency', price_usd: 0 }])).toEqual(p0);
+    }
   });
 
   it('rejects unknown, duplicate, negative and missing priced lines', () => {

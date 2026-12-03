@@ -30,11 +30,11 @@ const claimText = copy.sections.flatMap((x) => [...x.paragraphs, ...x.claims.fla
 const everything = `${page}\n${JSON.stringify(copy)}`;
 
 describe('v1-feedback acceptance on the real Tampa result', () => {
-  it('precondition: Tampa result is ok, begin-construction 2027-04-01, survival 1.0, N-1 0.9112 (not genset-dependent), worst start at the cap', () => {
+  it('precondition: Tampa result is ok, begin-construction 2027-04-01, survival 1.0, N-1 0.9097 (v3 spinning reserve; not genset-dependent), worst start at the cap', () => {
     expect(result.ok).toBe(true);
     expect(s.assumptions.itc.begin_construction).toBe('2027-04-01');
     expect(result.outage.fraction_survived).toBe(1);
-    expect(result.outage.fraction_survived_without_genset).toBeCloseTo(0.9112, 4);
+    expect(result.outage.fraction_survived_without_genset).toBeCloseTo(0.9097, 4);
     expect(result.outage.genset_dependent).toBe(false);
     expect(result.outage.worst_survived_h).toBe(336);
   }, 60000);
@@ -95,11 +95,11 @@ describe('v1-feedback acceptance on the real Tampa result', () => {
     expect(page).not.toMatch(/(?<!at least )336 hours/);
   });
 
-  it('REG v1-feedback #6 the N-1 (single-failure) figure 91.1% is shown although the site is not genset-dependent', () => {
+  it('REG v1-feedback #6 the N-1 (single-failure) figure 91% (0.9097; v3: was 91.1% before the 10 % spinning reserve) is shown although the site is not genset-dependent', () => {
     expect(result.outage.genset_dependent).toBe(false);
     expect(copy.sections.flatMap((x) => x.claims).map((c) => c.resultKey)).toContain('outage.fraction_survived_without_genset');
-    expect(page).toContain('(single-failure check): 91.1%');
-    expect(count(page, '91.1%')).toBeGreaterThanOrEqual(2); // executive summary and resilience section
+    expect(page).toContain('(single-failure check): 91%');
+    expect(count(page, 'check): 91%')).toBeGreaterThanOrEqual(2); // executive summary and resilience section
     expect(page).not.toMatch(/single point of failure/i); // not genset-dependent, so no SPOF wording
   });
 

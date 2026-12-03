@@ -232,7 +232,7 @@ export const SOLAR_DEADLINE_AFTER_BOC =
 /** Item 4: why there are two cost figures. */
 export const COST_BASIS_LABEL = 'Engine cost basis (used for NPV)';
 export const COST_BASIS_NOTE =
-  'The proposed price is the engine cost basis plus contingency and markup. The headline economics use the proposed price, which is what the customer pays. The net present value at the engine cost basis is shown for reference. Tax-credit and depreciation figures assume the customer\'s tax basis is the price paid; confirm this with a qualified tax adviser.';
+  'The proposed price is the engine cost basis plus contingency and markup. The headline economics use the proposed price, which is what the customer pays. The net present value at the engine cost basis is shown for reference. Contingency is counted in the price but not in the tax-credit or depreciation basis until it is spent on eligible work; a qualified tax adviser should confirm the basis.';
 /** D-v2-2: basis labels for customer-facing economics. */
 export const BASIS_PROPOSED = 'at the proposed price (what the customer pays)';
 export const BASIS_ENGINE = 'at the engine cost basis';
@@ -263,3 +263,10 @@ export const ENGINEERING_STUDIES = Object.freeze([
 export const OUTAGE_CAP_SUFFIX = '(the longest outage simulated)';
 
 export const EXEC_SURVIVAL_POINTER = 'Typical weather year; generator failures not modelled; see Resilience.';
+
+// ---- v3 ----
+export const ITC_TAX_BASIS_CAVEAT =
+  'Assumes the tax basis is the price paid for installation and markup; contingency is counted in the price but not in the tax-credit or depreciation basis until it is spent on eligible work. A qualified tax adviser should confirm which lines qualify.';
+export const BASIS_PROPOSED_SHORT = 'at the proposed price';
+export const BASIS_ENGINE_SHORT = 'at the engine cost basis';
+export const SPINNING_RESERVE_NOTE = (pct) => `Spinning reserve of ${pct} of load is held in islanded hours (user assumption, unverified).`;

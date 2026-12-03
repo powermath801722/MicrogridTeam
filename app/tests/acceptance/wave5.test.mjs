@@ -72,13 +72,13 @@ describe('REQ-ENG-17 / D4: N-1 survival disclosure', () => {
     expect(r.outage.fraction_survived).toBe(1);
     expect(r.outage.genset_dependent).toBe(true);
     expect(r.outage.fraction_survived_without_genset).toBeLessThan(r.outage.goal.min_fraction_survived);
-    expect(r.outage.fraction_survived_without_genset).toBeCloseTo(12 / 365, 3); // golden: 0.03288 (pinned in the Result hash)
+    expect(r.outage.fraction_survived_without_genset).toBeCloseTo(0.019635, 5); // v3 (V2-15, 10 % spinning reserve): was 12/365 = 0.03288
     expect(codes(r)).toContain('GENSET_SINGLE_POINT_OF_FAILURE');
   });
   it('AC2 (amended by v1-feedback #6): a design that passes without the genset is not genset-dependent, has no single-point-of-failure warning or wording, and still shows the N-1 figure because a generator exists', () => {
-    const s = load('bayview-clinic', (x) => { x.site.resilience_goal.min_fraction_survived = 0.03; }); // N-1 of 0.0329 satisfies a 3 % goal
+    const s = load('bayview-clinic', (x) => { x.site.resilience_goal.min_fraction_survived = 0.019; }); // v3 (V2-15): N-1 is 0.019635 with the 10 % spinning reserve (was 0.0329)
     const r = runAnalysis(s.site, s.design, s.assumptions, opts);
-    expect(r.outage.fraction_survived_without_genset).toBeGreaterThanOrEqual(0.03);
+    expect(r.outage.fraction_survived_without_genset).toBeGreaterThanOrEqual(0.019);
     expect(r.outage.genset_dependent).toBe(false);
     expect(codes(r)).not.toContain('GENSET_SINGLE_POINT_OF_FAILURE');
     const copy = buildProposalCopy(r, s.assumptions);

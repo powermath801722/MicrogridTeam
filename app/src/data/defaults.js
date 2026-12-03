@@ -33,7 +33,6 @@ const TABLE = [
   ['design.genset.f1_gal_per_kwh', 'Genset fuel curve slope (diesel)', 0.068, 'gal/kWh', 'S21', 'docs/05: 0.068 gal/kWh (status M); full-load about 14 to 15 kWh/gal.'],
   ['design.genset.min_load_ratio', 'Genset minimum load ratio', 0.3, 'fraction', 'S21', 'docs/05: 30 % of rated, below which diesel wet stacking occurs (status M).'],
   ['design.genset.test_hours_per_yr', 'Genset readiness test hours per year', 52, 'h/yr', 'S35', '1 h/week; 40 CFR 60 Subpart IIII limits emergency engines to 100 h/yr maintenance and readiness (REQ-ENG-08 AC4).'],
-  ['design.genset.spinning_reserve_fraction', 'Genset spinning reserve (share of critical load, islanded hours)', 0.1, 'fraction', 'user', 'ADR 0002 §1.4 default; no source in docs/. Storage-generation-modeler to confirm.'],
   ['assumptions.horizon_years', 'Analysis horizon', 25, 'yr', 'user', 'docs/07 §7.3 default N = 25.'],
   ['assumptions.discount_rate', 'Discount rate (nominal)', 0.07, 'fraction', 'S18', 'docs/07 §7.3 default 7 % nominal; Lazard LCOE+ (status M). Single nominal convention.'],
   ['assumptions.tax_rate', 'Income tax rate', 0.21, 'fraction', 'user', 'Generic C-corporation federal rate, 26 USC 11(b) (per economics-finance-analyst; not in docs/, status V). Tax-exempt owners: set 0 (the three sample sites do). Not tax advice; confirm with a qualified tax advisor.'],
@@ -64,6 +63,7 @@ const TABLE = [
   ['assumptions.resilience_value.usd_per_kwh_unserved', 'Value of unserved critical energy', 0, 'USD/kWh-unserved', 'user', 'PLACEHOLDER 0: enter a customer-class value from the LBNL ICE Calculator (S22, docs/03 §3.4). Separate line, never in base NPV (REQ-ECO-06 AC3).'],
   ['assumptions.emissions.diesel_kg_co2_per_gal', 'Diesel CO2 emission factor', 10.2, 'kg/gal', 'S56', 'EPA GHG emission factors hub, about 10.2 kg CO2/gal.'],
   ['assumptions.pricing.markup', 'Proposal markup', 0.15, 'fraction', 'user', 'ADR 0002 §1.5; bounded 0 to 40 % (REQ-PRO-02).'],
+  ['assumptions.genset.spinning_reserve_fraction', 'Spinning reserve held in islanded hours (share of island load)', 0.1, 'fraction', 'user', 'V2-15 (Hana D-07). User assumption, status V: docs/05 §5.5 and docs/01 name the rule (genset or BESS headroom >= X % of load, "default 10 %") but cite no standard; no S-ID in docs/sources.md supports 10 %. Bounded 0 to 0.5; 0 disables the rule. Confirm with the microgrid controls engineer (islanding stability study).'],
 ];
 
 function deepFreeze(o) {
@@ -136,11 +136,14 @@ export function makeDefaultDesign() {
       f0_gal_per_h_per_kw: d.genset.f0_gal_per_h_per_kw, f1_gal_per_kwh: d.genset.f1_gal_per_kwh, min_load_ratio: d.genset.min_load_ratio,
       dispatch_mode: 'emergency_only', permit_non_emergency_tier4: false,
       nfpa110_level: null, nfpa110_class: null,
-      test_hours_per_yr: d.genset.test_hours_per_yr, spinning_reserve_fraction: d.genset.spinning_reserve_fraction,
+      test_hours_per_yr: d.genset.test_hours_per_yr,
     },
     dispatch: { islanded_strategy: 'LF', peak_shaving: true, allow_export: true, export_cap_kw: null },
   });
 }
+
+/** V2-15 default spinning-reserve fraction (user assumption, status V), used when the input omits it. */
+export const DEFAULT_SPINNING_RESERVE_FRACTION = DEFAULTS.assumptions.genset.spinning_reserve_fraction.value;
 
 /** Deep copy of the default Assumptions: ITC dates null (no ITC until the user supplies them), FEOC unchecked. */
 export function makeDefaultAssumptions() {
@@ -167,6 +170,7 @@ export function makeDefaultAssumptions() {
     resilience_value: { enabled: false, usd_per_kwh_unserved: a.resilience_value.usd_per_kwh_unserved },
     emissions: { diesel_kg_co2_per_gal: a.emissions.diesel_kg_co2_per_gal },
     pricing: { markup: a.pricing.markup },
+    genset: { spinning_reserve_fraction: a.genset.spinning_reserve_fraction },
   });
 }
 

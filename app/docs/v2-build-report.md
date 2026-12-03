@@ -130,3 +130,33 @@ Owner decisions: D-v2-1 accepted (the `modelled` tier); D-v2-2 delegated, decide
 **Review (lean round, to save usage):** no separate red-team pass. The economics analyst hand-checked Tampa and rebuilt the cash flows independently; the main session's end-to-end test pins the rendered figures. Gate: `npm run check` 54 files, 1,228 passed, 2 todo; build, secret scan and headers OK; `validate.py` PASS.
 
 **Open (not tax advice):** the ITC basis at the marked-up price, which lines qualify (controls are excluded, as in the engine) and the contingency allocation need a qualified tax adviser. The Incentives section text and the discounted payback in the copy still use the engine basis or are not shown; every figure is labelled with its basis.
+
+## v3 (2026-12-03)
+
+Lean round to save usage: five builders in parallel, QA done by the main session with commands (no separate QA, red-team or orchestrator agents).
+
+| Item | Owner | What changed | Test |
+|---|---|---|---|
+| Spinning reserve (V2-15, D-07) | dispatch-optimization-engineer (owned outage.js, schema.js and defaults.js for this item) | Optional `assumptions.genset.spinning_reserve_fraction`, default 0.10 (user, **V: unsourced**), bounds [0, 0.5], 0 disables. One shared rule `holdSpinningReserve` in outage.js used by both `simulateOutages` and `dispatch.islandedStep`; an islanded hour without reserve counts as unserved for survival; a genset started only for reserve runs at minimum load and its output is dumped (conservative). `labels.spinning_reserve_fraction` added | `src/engine/spinning-reserve.test.js` (23): r = 0 reproduces the earlier numbers bit for bit; survival never rises with r; dispatch and outage agree; hand-calculated hours |
+| Ask-page privacy warning (security F-1) | frontend-engineer | Shown before input: questions go to our server and to Anthropic; do not enter site data or personal information; study data is not sent | `fixround.test.jsx`, `copy.test.js`, `wave5-ui` AC3 |
+| NFPA 110 Class field (red-team F-9) | frontend-engineer | Optional Study selector (0.083, 0.25, 2, 6, 48 h, Other); blank = not checked | `studyModel.test.js` REG v3 ×2 |
+| Browser smoke test in CI | devops-release-engineer | `npm run test:e2e`; CI job `e2e` installs only Chromium, cached by Playwright version; uploads output only on failure, kept 3 days; `playwright` 1.63.0 pinned as a devDependency; test output gitignored | 40/40 locally |
+| Incentives and discounted payback at the price | proposal-copywriter | Total ITC at the proposed price with a tax-basis caveat; per-technology amounts labelled at engine cost basis; discounted payback stated with its basis; spinning-reserve sentence | `copy.test.js` REG v3 ×3 |
+| Tax basis | tariff-incentive-analyst, economics-finance-analyst | `app/docs/tax-basis-note.md`: price paid (incl. markup and installation) is the basis for the solar and storage part (M); **contingency is excluded from the ITC and MACRS basis until spent** (code changed); controls, isolation and genset stay out of the ITC basis (V). All conclusions M/V; statute text not reachable from this environment | `financeAtPrice.test.js` REG v3 contingency |
+
+**Spinning reserve, before → after (default 10 %):**
+
+| Sample | Survival | N-1 | Worst start / survived h | Outage fuel max (gal) |
+|---|---|---|---|---|
+| bayview-clinic | 1 → 1 | 0.0329 → 0.0196 | 5035/225 → 6187/204 | 225.7 → 238.5 |
+| harbor-school | 0.6152 → 0.6120 | n/a | 136/0 → 136/0 | 0 → 0 |
+| riverside-water | 1 → 1 | 0 → 0 | 4843/107 → 4843/106 | 1317.4 → 1339.0 |
+| tampa-outpatient-real | 1 → 1 | 0.9112 → 0.9097 | 0/336 → 0/336 | 92.0 → 99.7 |
+
+Every money figure and every grid-connected figure is unchanged on all four samples. Goldens re-pinned by the main session with that reason recorded; superseded pins updated (Tampa N-1 0.9097, shown as 91 %; Bayview N-1 0.019635; wave5 AC2 goal 0.019).
+
+**Gate:** `npm run check` 55 files, 1,257 passed, 2 todo; build, secret scan and headers OK; `npm run test:e2e` 40/40; `validate.py` PASS.
+
+**Human decisions:** accept or replace the unsourced 10 % spinning reserve (a microgrid controls engineer should confirm it in an islanding study); have a qualified tax adviser review `tax-basis-note.md`.
+
+**Left for later:** a UI input for the spinning-reserve fraction; 5-year MACRS applied to genset and controls (overstates the shield for taxable owners); per-technology ITC at the price; a utility-side interconnection line; reserve-only genset output could displace PV instead of being dumped; ADR 0002 still lists `spinning_reserve_fraction` under the design; the e2e CI job has not yet run on GitHub.

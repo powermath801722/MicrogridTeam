@@ -34,9 +34,12 @@ cd app
 npm test           # Vitest: engine, golden, property, security, static config
 npm run build      # builds the docs index, then dist/
 npm run check      # npm test + build + check:secrets + check:headers
+npm run test:e2e   # Playwright smoke (40 checks, Chromium); not part of npm test
 ```
 
-`npm run check` is the release gate. `check:secrets` scans `dist/`, `src/` and `netlify/functions` for key names, `sk-ant` keys, key-shaped strings and the server-index sentinel. `check:headers` parses `../netlify.toml` and asserts the REQ-SEC-02 headers. CI (`.github/workflows/ci.yml`) runs the same steps on push and pull request to `main`.
+`npm run check` is the release gate. `check:secrets` scans `dist/`, `src/` and `netlify/functions` for key names, `sk-ant` keys, key-shaped strings and the server-index sentinel. `check:headers` parses `../netlify.toml` and asserts the REQ-SEC-02 headers. CI (`.github/workflows/ci.yml`) runs the same steps on push and pull request to `main`, plus a separate `e2e` job that runs `npm run test:e2e` (Chromium only, browser download cached on the Playwright version, output uploaded only on failure with 3-day retention).
+
+`npm run test:e2e` builds `dist/`, starts `vite preview` on port 4179 and drives it with the pinned `playwright` devDependency. First run: `npx playwright install --with-deps chromium`. It needs `pdftotext` (poppler-utils) for the print check. `E2E_SKIP_BUILD=1` reuses an existing `dist/`. Output goes to `test-results/` (git-ignored).
 
 ## Deploy to Netlify (human step)
 

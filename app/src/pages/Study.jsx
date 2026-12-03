@@ -301,6 +301,8 @@ export default function Study() {
               {form.gensetMode === 'economic'
                 ? check('gensetPermitTier4', 'The generator is permitted for non-emergency operation', { hint: PERMIT_AHJ_NOTE })
                 : null}
+              {select('nfpaClass', 'NFPA 110 Class (hours of run time on stored fuel; optional, set by your PE/AHJ)', [['', 'Not set (tank not checked against a Class)'], ['0.083', 'Class 0.083 (5 min)'], ['0.25', 'Class 0.25 (15 min)'], ['2', 'Class 2 (2 h)'], ['6', 'Class 6 (6 h)'], ['48', 'Class 48 (48 h)'], ['other', 'Other (enter hours)']], { unit: 'hours', hint: 'Optional. If set, the tank run time is checked against this Class and a warning is shown if it falls short. The study does not choose a Class; unverified (V), confirm with your PE and AHJ.' })}
+              {form.nfpaClass === 'other' ? num('nfpaClassOther', 'NFPA 110 Class, other', 'hours of run time') : null}
             </>
           ) : null}
           <h3>Operation</h3>

@@ -674,9 +674,10 @@ function provenanceValue(result, key) {
  *   * year-0 capex = −Σ price_usd (including an optional 'contingency' line);
  *   * ITC (year 1) = rate_solar × priced solar basis + rate_storage × priced storage basis, with the SAME rates and
  *     eligibility as Result.finance.itc (rate 0 stays 0). Lines map to a technology by Result capex_lines[].itc_tech,
- *     exactly as incentives.computeItc does. 'contingency' is allocated pro rata by price share across the other
- *     priced lines, so the solar/storage lines carry their share at their own rate;
- *   * MACRS basis = priced capex − 0.5 × priced ITC [S30 M], as runFinance. macrsSchedule is linear in the basis, so
+ *     exactly as incentives.computeItc does;
+ *   * MACRS basis = Σ priced lines (excluding contingency) − 0.5 × priced ITC [S30 M], as runFinance.
+ *     'contingency' is in the year-0 outflow only: unspent contingency is not a cost, so it is excluded from both the
+ *     ITC and the MACRS basis (app/docs/tax-basis-note.md Q2). macrsSchedule is linear in the basis, so
  *     the priced schedule is Result.finance.macrs_schedule × (new basis / cost basis), which carries over the bonus
  *     setting and horizon truncation exactly; the shield delta is effective tax rate × Δdeduction.
  * Savings, O&M, fuel, replacements and salvage are NOT repriced (they stay on the engine cost basis), and the tax on the
@@ -737,18 +738,14 @@ export function financeAtPrice(result, priced_lines) {
   }
   const capexTotal = contingency > 0 ? linesTotal + contingency : linesTotal;
 
-  // ITC at price: same rates (eligibility unchanged); contingency allocated pro rata by price share.
+  // ITC at price: same rates (eligibility unchanged). Contingency is excluded (unspent contingency is not a cost; tax-basis note Q2).
   const rateOf = (tech) => (f.itc && f.itc[tech] && typeof f.itc[tech].rate === 'number' && Number.isFinite(f.itc[tech].rate) ? f.itc[tech].rate : 0);
-  if (contingency > 0 && linesTotal > 0) {
-    basisTech.solar += contingency * (basisTech.solar / linesTotal);
-    basisTech.storage += contingency * (basisTech.storage / linesTotal);
-  }
   const itcTotal = basisTech.solar * rateOf('solar') + basisTech.storage * rateOf('storage');
   if (itcTotal > capexTotal + 1e-9) throw new EngineError('CONSTRAINT', 'financeAtPrice.itc', 'financeAtPrice: ITC exceeds total price');
 
-  // MACRS at price: basis = price − 0.5 × ITC [S30 M]; schedule linear in basis.
+  // MACRS at price: basis = priced lines (excl. contingency) − 0.5 × ITC [S30 M]; schedule linear in basis.
   const basisOld = f.depreciable_basis_usd;
-  const basisNew = capexTotal - 0.5 * itcTotal;
+  const basisNew = linesTotal - 0.5 * itcTotal;
   const depOld = Array.isArray(f.macrs_schedule) ? f.macrs_schedule : new Array(N + 1).fill(0);
   let depNew;
   if (basisOld === basisNew) depNew = depOld;

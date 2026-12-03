@@ -15,6 +15,7 @@ import {
   WARNINGS_HEADING, WARNINGS_INTRO, WARNINGS_EMPTY, PAYBACK_NO_OUTLAY, NET_REDUCTION_BASIS, SALVAGE_LEAD, SALVAGE_CAVEAT,
   GENSET_REMOVED_LEAD, TANK_WARNING_CODE, SOLAR_DEADLINE_AFTER_BOC, COST_BASIS_LABEL, COST_BASIS_NOTE, BASIS_PROPOSED, BASIS_ENGINE, NPV_ENGINE_REFERENCE_LEAD, DATA_TIER_TEXT, DATA_TIER_FALLBACK, EXEC_SURVIVAL_POINTER,
   ENGINEERING_STUDIES, OUTAGE_CAP_SUFFIX,
+  ITC_TAX_BASIS_CAVEAT, BASIS_PROPOSED_SHORT, BASIS_ENGINE_SHORT, SPINNING_RESERVE_NOTE,
 } from '../content/disclaimers.js';
 import { LABELS } from '../content/ui.js';
 import { scanBanned } from '../content/banned.js';
@@ -122,6 +123,12 @@ export function buildProposalCopy(result, assumptions, opts) {
       ? formatYears(cf.simple_payback_years)
       : (Number(cf.capex_total_usd) <= 0 ? PAYBACK_NO_OUTLAY : LABELS.neverWithinHorizon)}`)
     : () => claimOf('finance.simple_payback_years', joinCav(upper, pvMoney), (v) => paybackText(v).replace('simple payback:', `simple payback ${basis}:`));
+  const discText = (v, noOutlay) => `Estimated discounted payback ${basis}: ${v != null && !(Number(v) <= 0 && noOutlay) ? formatYears(v) : (noOutlay ? PAYBACK_NO_OUTLAY : LABELS.neverWithinHorizon)}`;
+  const headDiscPayback = cf && cf.discounted_payback_years !== undefined
+    ? () => claimOf('customer_finance.discounted_payback_years', joinCav(upper, pvMoney), () => discText(cf.discounted_payback_years, Number(cf.capex_total_usd) <= 0))
+    : () => claimOf('finance.discounted_payback_years', joinCav(upper, pvMoney), (v) => discText(v, result.finance.payback_note === 'no_outlay'));
+  const spinFrac = Number(result.labels?.spinning_reserve_fraction);
+  const spinClaim = spinFrac > 0 ? [claimOf('labels.spinning_reserve_fraction', null, () => SPINNING_RESERVE_NOTE(formatPct(spinFrac)))] : [];
   const taxStatus = assumptions?.tax_status ?? result.assumptions?.tax_status;
   const gensetDependent = result.outage?.genset_dependent === true;
   const noGenFraction = result.outage?.fraction_survived_without_genset;
@@ -208,6 +215,7 @@ export function buildProposalCopy(result, assumptions, opts) {
       ...(present.has('EXISTING_GENSET_REMOVED') ? [WARNING_TEXT.EXISTING_GENSET_REMOVED] : [])],
     [
       ...resClaims,
+      ...spinClaim,
       claimOf('outage.goal.min_fraction_survived', null, (v) => `Resilience goal: at least ${formatPct(v)} of start times fully served`),
       claimOf('outage.goal.pass', null, (v) => (v ? 'Result against the goal: meets the goal in this simulation' : 'Result against the goal: does not meet the goal in this simulation')),
       claimOf('outage.worst_survived_h', null, (v) => (v >= MAX_OUTAGE_H
@@ -224,6 +232,7 @@ export function buildProposalCopy(result, assumptions, opts) {
     ...(cf ? [claimOf('finance.npv_usd', npvCav, (v) => `${NPV_ENGINE_REFERENCE_LEAD}: ${formatUsd(v)}`)] : []),
     headIrr(),
     headPayback(),
+    headDiscPayback(),
     claimOf('finance.lcoe_usd_per_kwh', LCOE_DEFINITION, (v) => (v == null ? `Estimated ${LCOE_LABEL}: ${LABELS.notApplicable}` : `Estimated ${LCOE_LABEL}: ${fmtUsdPerKwh(v)}`)),
   ];
   if (salvagePositive) {
@@ -259,16 +268,21 @@ export function buildProposalCopy(result, assumptions, opts) {
   // One fact feeds both the solar claim caveat and the Incentives paragraph (v1-feedback #1).
   const solarDeadlineText = solarDenied ? SOLAR_DEADLINE_DENIED : solarBinding ? SOLAR_DEADLINE_BINDING : bocAfterCutoff ? SOLAR_DEADLINE_AFTER_BOC : SOLAR_ITC_DEADLINE;
   const rateText = (r) => (r.reasons ?? []).filter(isRateCode).map((c) => ITC_RATE_TEXT[c]).filter(Boolean).join('; ');
+  const itcBasisShort = BASIS_ENGINE_SHORT; // per-technology amounts always come from finance.itc (engine cost basis)
   const itcClaim = (tech, label, eligible) => {
     const node = itc[tech];
     incClaims.push(claimOf(`finance.itc.${tech}.amount_usd`, joinCav(tech === 'solar' ? `${ITC_ADVISER_CAVEAT} ${solarDeadlineText}` : ITC_ADVISER_CAVEAT, warnCav('ITC_ELECTIVE_PAY_DC_VERIFY')), (v) =>
       eligible
-        ? `Estimated ${label} tax credit, eligible: ${formatUsd(v)} (${formatPct(node.rate)} of the eligible cost${rateText(node) ? `; ${rateText(node)}` : ''})`
-        : `${label[0].toUpperCase()}${label.slice(1)} tax credit, not eligible under the dates and attestations entered: ${formatUsd(v)}${reasonText(node) ? ` because ${reasonText(node)}` : ''}`));
+        ? `Estimated ${label} tax credit, eligible: ${formatUsd(v)} ${itcBasisShort} (${formatPct(node.rate)} of the eligible cost${rateText(node) ? `; ${rateText(node)}` : ''})`
+        : `${label[0].toUpperCase()}${label.slice(1)} tax credit, not eligible under the dates and attestations entered: ${formatUsd(v)} ${itcBasisShort}${reasonText(node) ? ` because ${reasonText(node)}` : ''}`));
   };
   if (hasPv) itcClaim('solar', 'solar', solarElig);
   if (hasBess) itcClaim('storage', 'storage', storElig);
-  incClaims.push(usd('finance.itc.total_usd', 'Estimated total tax credit', joinCav(ITC_ADVISER_CAVEAT, warnCav('ITC_ELECTIVE_PAY_DC_VERIFY'))));
+  if (cf && cf.itc_usd !== undefined) {
+    incClaims.push(claimOf('customer_finance.itc_usd', joinCav(ITC_ADVISER_CAVEAT, ITC_TAX_BASIS_CAVEAT, warnCav('ITC_ELECTIVE_PAY_DC_VERIFY')), () => `Estimated total tax credit ${BASIS_PROPOSED_SHORT}: ${formatUsd(cf.itc_usd)}`));
+  } else {
+    incClaims.push(claimOf('finance.itc.total_usd', joinCav(ITC_ADVISER_CAVEAT, warnCav('ITC_ELECTIVE_PAY_DC_VERIFY')), (v) => `Estimated total tax credit ${BASIS_ENGINE_SHORT}: ${formatUsd(v)}`));
+  }
   const incParas = [
     'Tax-credit eligibility depends on technology, the construction start date, the placed-in-service date and compliance attestations. Confirm with a qualified tax advisor.',
     QUALIFIED_REVIEWERS.tax.statement,
