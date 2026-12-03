@@ -111,3 +111,27 @@ describe('REG v3 NFPA 110 Class field', () => {
     expect(buildInputs({ ...f, gensetSource: 'new', nfpaClass: 'other', nfpaClassOther: '' }, b, null).design.genset.nfpa110_class).toBeNull();
   });
 });
+
+describe('optional reserve, interconnection and MACRS inputs', () => {
+  const run = (patch) => { const b = fakeBundle(); return buildInputs({ ...formFromBundle(b), ...patch }, b, null); };
+  const bad = (o, path) => o.localErrors.some((e) => e.path === path);
+  it('blank is omitted', () => {
+    const o = run({});
+    expect(o.assumptions.genset?.spinning_reserve_fraction).toBeUndefined();
+    expect(o.assumptions.capex.interconnection_usd).toBeUndefined();
+    expect(o.assumptions.macrs?.non_energy_class_years).toBeUndefined();
+  });
+  it('valid values are stored with unit conversion', () => {
+    const o = run({ spinningReservePct: '15', interconnectionUsd: '25000', macrsNonEnergyYears: '15' });
+    expect(o.assumptions.genset.spinning_reserve_fraction).toMatchObject({ value: 0.15, unit: 'fraction' });
+    expect(run({ spinningReservePct: '0' }).assumptions.genset.spinning_reserve_fraction.value).toBe(0);
+    expect(o.assumptions.capex.interconnection_usd.value).toBe(25000);
+    expect(o.assumptions.macrs.non_energy_class_years.value).toBe(15);
+  });
+  it('invalid values give field errors', () => {
+    expect(bad(run({ spinningReservePct: '60' }), 'assumptions.genset.spinning_reserve_fraction')).toBe(true);
+    expect(bad(run({ spinningReservePct: '-1' }), 'assumptions.genset.spinning_reserve_fraction')).toBe(true);
+    expect(bad(run({ interconnectionUsd: '-5' }), 'assumptions.capex.interconnection_usd')).toBe(true);
+    expect(bad(run({ macrsNonEnergyYears: '10' }), 'assumptions.macrs.non_energy_class_years')).toBe(true);
+  });
+});

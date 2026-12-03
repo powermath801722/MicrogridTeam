@@ -35,6 +35,7 @@ function taxRatePctOf(a) {
 
 /** Form values (all strings or booleans) from a loaded bundle. Economics overrides start blank = use defaults. */
 /** NFPA 110 Class choices (hours of run time on stored fuel). 0.083 h = Class 0.083 (5 min). Status V; the PE/AHJ sets the Class. */
+export const MACRS_NON_ENERGY_CHOICES = ['5', '7', '15'];
 export const NFPA110_CLASS_CHOICES = ['0.083', '0.25', '2', '6', '48'];
 
 export function formFromBundle(b) {
@@ -105,6 +106,9 @@ export function formFromBundle(b) {
     bessUsdPerKwh: '',
     pvUsdPerWdc: '',
     dieselUsd: '',
+    spinningReservePct: '',
+    interconnectionUsd: '',
+    macrsNonEnergyYears: '',
     budgetCap: '',
     runSizing: false,
   };
@@ -159,6 +163,9 @@ export const FIELD_PATHS = {
   bessUsdPerKwh: 'assumptions.capex.bess_usd_per_kwh',
   pvUsdPerWdc: 'assumptions.capex.pv_roof_usd_per_wdc',
   dieselUsd: 'assumptions.fuel.diesel_usd_per_gal',
+  spinningReservePct: 'assumptions.genset.spinning_reserve_fraction',
+  interconnectionUsd: 'assumptions.capex.interconnection_usd',
+  macrsNonEnergyYears: 'assumptions.macrs.non_energy_class_years',
 };
 
 /** Messages for the field, matching a path exactly or as a parent/child of it. */
@@ -318,6 +325,23 @@ export function buildInputs(form, base, csv) {
   if (pq !== null) a.capex = { ...a.capex, pv_roof_usd_per_wdc: quantity(pq, 'USD/Wdc', 'quote') };
   const fq = num(form.dieselUsd);
   if (fq !== null) a.fuel = { ...a.fuel, diesel_usd_per_gal: quantity(fq, 'USD/gal', 'user') };
+
+  // Optional user assumptions (status V): blank = omitted so the engine default applies. Out of range = field error.
+  const optErr = (path, message) => localErrors.push({ code: 'OUT_OF_RANGE', path, message });
+  const sr = num(form.spinningReservePct);
+  if (sr !== null) {
+    if (Number.isNaN(sr) || sr < 0 || sr > 50) optErr(FIELD_PATHS.spinningReservePct, 'Spinning reserve must be a percent from 0 to 50 (0 turns the rule off).');
+    else a.genset = { ...a.genset, spinning_reserve_fraction: quantity(sr / 100, 'fraction', 'user') };
+  }
+  const ic = num(form.interconnectionUsd);
+  if (ic !== null) {
+    if (Number.isNaN(ic) || ic < 0) optErr(FIELD_PATHS.interconnectionUsd, 'Interconnection cost must be a number of USD, 0 or more.');
+    else a.capex = { ...a.capex, interconnection_usd: quantity(ic, 'USD', 'quote') };
+  }
+  if (form.macrsNonEnergyYears !== '' && form.macrsNonEnergyYears !== null && form.macrsNonEnergyYears !== undefined) {
+    if (!MACRS_NON_ENERGY_CHOICES.includes(String(form.macrsNonEnergyYears))) optErr(FIELD_PATHS.macrsNonEnergyYears, 'Choose a MACRS class of 5, 7 or 15 years.');
+    else a.macrs = { ...a.macrs, non_energy_class_years: quantity(Number(form.macrsNonEnergyYears), 'yr', 'user') };
+  }
 
   return { site, design, assumptions: a, localErrors, budget_cap_usd: num(form.budgetCap) };
 }

@@ -349,6 +349,9 @@ export default function Study() {
           {num('bessUsdPerKwh', 'Installed battery price', 'USD per kWh usable', { hint: defaultHint(base, 'capex', 'bess_usd_per_kwh') })}
           {num('pvUsdPerWdc', 'Installed rooftop PV price', 'USD per Wdc', { hint: defaultHint(base, 'capex', 'pv_roof_usd_per_wdc') })}
           {num('dieselUsd', 'Diesel price', 'USD per gal', { hint: defaultHint(base, 'fuel', 'diesel_usd_per_gal') })}
+          {num('spinningReservePct', 'Spinning reserve', 'percent of islanded load, 0 to 50', { hint: 'Share of islanded load kept as running genset headroom. Blank uses the default 10 %, a user assumption (V) that is unsourced; confirm in an islanding study. 0 turns it off.' })}
+          {num('interconnectionUsd', 'Utility-side interconnection cost', 'USD', { hint: "Utility's interconnection or upgrade estimate. Blank uses the default 0 USD (user assumption, V). Excluded from the ITC basis by default." })}
+          {select('macrsNonEnergyYears', 'MACRS class for genset, controls, isolation and interconnection', [['', 'Default (7 years)'], ['5', '5 years'], ['7', '7 years'], ['15', '15 years']], { unit: 'years', hint: 'Blank uses the default 7 years (user assumption, V). Confirm with a tax adviser.' })}
           <Field label="Budget cap for the design search" unit="USD" hint="Optional. Only used when the design search below is ticked.">
             {(p) => <input {...p} type="number" min="0" step="any" value={form.budgetCap} onChange={set('budgetCap')} />}
           </Field>
