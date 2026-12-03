@@ -1,0 +1,114 @@
+## MicrogridTeam build report
+
+Microgrid Feasibility Studio v2.0.0 (the v1 to v2 feedback round). Written by Maya (orchestrator, ORC-0) from the labelled agent reports. Input: `app/docs/v1-feedback.md` (15 items from the owner's review of the live Tampa real-data sample and its 24-page PDF). Knowledge base for `orchestrator`: empty (README and INDEX only); work proceeded from `docs/`. Not legal, tax or engineering sign-off: the qualified reviewers are a tax advisor (incentives), the AHJ and a licensed PE (codes and design).
+
+**What was built:** all 15 items fixed, each with a `REG v1-feedback #N` test. Requirements are REQ-V2-01..15 in `app/docs/requirements.md` §9 (Nadia).
+
+Contradictions and stale statements
+
+| # | Fix | Owner | REG test |
+|---|---|---|---|
+| 1 | Incentives sentence and solar claim caveat now come from one `solarDeadlineText`, keyed on begin-construction vs 2026-07-04 [S26 H, S27 H]. "No solar deadline banner applies" is gone. Wave 3: `deadline_banner` is true when the solar basis > 0 and begin-construction is after 2026-07-04 or missing/invalid, whatever the FEOC status or rate (no rate or amount changed). The box and paragraph show the deadline once. | Claire (`copy.js`), Elena (`incentives.js`), Oscar (`Proposal.jsx`) | `copy.test.js`, `incentives.test.js` (BOC boundary table), `Proposal.test.jsx`, `tests/acceptance/v1-feedback.test.mjs` |
+| 2 | Codes list matches the engine: CS-12 generator never removed by the sizing search (a user-entered design without it is simulated but flagged); CS-14 tank checked when a NFPA 110 Class is entered, not checked by default; CS-07 fire cost line for both sitings. Editions: NFPA 855-2026 [S08/S09 H], NEC 2026 (articles V), NFPA 110 edition V [S51]. | Grace (`codes.js`, `codes-checklist.md`) | `codes.test.js` REG #2a-#2d |
+| 3 | Indoor fire fraction relabelled; new optional `bess_fire_fraction_outdoor` 0.03 (user, V; S08 supports the requirement, not the number). `normalizeAssumptions` had been dropping the outdoor key, so finance always used its constant; the value now flows through. Optional, for back-compat. | Sam (`defaults.js`, `schema.js`) | schema and defaults tests, REG #3 |
+| 4 | "Engine cost basis (used for NPV)" vs proposed price, plus `costBasisNote` (cost basis, markup and contingency; NPV uses the cost basis). | Claire | `copy.test.js` |
+| 5 | "at least 336 hours (the longest outage simulated)" when the worst start equals `MAX_OUTAGE_H`. | Claire | `copy.test.js` |
+| 6 | Single-failure (N-1) survival shown whenever a generator exists. Worded "single-failure check" because a no-digit-literals test rejects "N-1". | Claire | `copy.test.js`, acceptance test (91.1 % on Tampa) |
+
+Clutter and repetition
+
+| # | Fix | Owner | REG test |
+|---|---|---|---|
+| 7 | `screeningLine` once: one cover banner plus one Assumptions line. | Claire, Oscar | `copy.test.js`, `Proposal.test.jsx` |
+| 8 | Resilience caveat once, as `sectionCaveats.resilience` under the Resilience heading. | Claire, Oscar | same |
+| 9 | `[synthetic]` tag removed from claims; `dataTier` shown once. Label is "modelled (public NREL data)" only when `labels.load_source_label` matches NREL, else "modelled (public or simulated data)", with "Load source: ..." appended. | Claire, Oscar, Ingrid (`result.labels.load_source_label`, at most 200 chars) | same, plus a dispatch REG test |
+| 10 | `engineeringStudies` list (protection coordination, arc-flash, short-circuit, stability, interconnection impact, structural) rendered once. | Claire, Oscar | same |
+| 11 | "Prepared for" shows "Not specified"; `ProposalPage.jsx` no longer defaults it to the site name. | Oscar, Jonah | `Proposal.test.jsx`, page tests |
+
+Data display
+
+| # | Fix | Owner | REG test |
+|---|---|---|---|
+| 12 | `formatAssumptionValue` keeps 0.000035. Status from `SOURCE_STATUS_ALL` (taken from docs/sources.md, e.g. S18 M, S35 H); fallback "not rated", never "not shown". | Oscar, Jonah (`resources.js`) | `format.test.js`, `resources.test.js` |
+| 13 | New load tier `'modelled'` (screening, numerics identical). Schema accepts it; L3/L4 still rejected. Study upload offers L1, L2 and modelled; banner and `tierOf` updated. Tampa sample is `modelled`, with source label "Modelled from NREL public data (ComStock) [S57] ...". Bayview stays `synthetic`. | Sam, Amara (`load.js`), Jonah | schema, load and Study tests |
+| 14 | Emissions table has 3 rows: location-based, avoided (non-baseload), on-site generator change. "not available" when avoided is missing; the grid average is never substituted. Caption "Emissions by method", "Three figures". | Claire, Oscar | `copy.test.js`, `Proposal.test.jsx` |
+| 15 | Privacy section removed from the Resources page body; the footer keeps the note once. | Jonah | `Resources.test.jsx` |
+
+**Other changes:** `requirements.md` REQ-ENG-04 AC1 and REQ-ENG-17 AC2 struck through as superseded. `release-notes.md` has the v2.0.0 "What changed from v1 to v2" and known limits (Nadia). `security.md` §7a (Viktor). `test-plan.md` updated (Hana). `smoke.mjs` was stale (3 sites, old wording) and was fixed.
+
+**What was verified:**
+
+- Main-session gate (run after all waves): `npm run check` passes with 52 files, 1212 tests passed, 2 todo. Build OK, secret scan OK (104 files), headers OK. `scripts/team/validate.py` prints PASS.
+- Playwright smoke (Hana): 40/40, including `page.pdf()` and 360 px width.
+- Acceptance: new `tests/acceptance/v1-feedback.test.mjs`, 18 tests on the real Tampa Result and the rendered Proposal. All 15 items verified.
+- Numeric diff, HEAD vs final via git worktree, all 4 sites: every numeric field is identical (Ingrid separately diffed 460,141 numbers). The only non-label changes are `deadline_banner` false to true (intended, F-1) and Tampa `load_tier` to modelled.
+- Goldens: 4 re-pinned by QA after the diff above, with reasons recorded in the file (bayview 9b79150a..., harbor 30a7db24..., riverside 072f984e..., tampa 6ebc6006...). Superseded tests were amended citing #6, #8, #9, #13, F-1 and F-4, with no loosening.
+- Red-team numbers review (Ruth) recomputed the Tampa numbers, all matching: cost basis $1,479,475; price $1,701,400; NPV -$1,021,339 at 7 %; IRR -2.5 %; bills $94,864 to $27,141; single-failure survival 91.1 %; location-based 280.6 to 119.6 t; avoided 234.6 t; on-site change 0; net 234.6 t; fire protection 0.03 x 550,000 = $16,500. All mandatory caveats still render.
+- Security review (Viktor): no high or medium issues. Tier allow-list holds; the outdoor fraction is bounds-checked (NaN, Inf and strings rejected); "Prepared for" capped at 200 characters and escaped; no secrets in `dist/`. Low F-v2-1 (non-string tier) and info F-v2-2 (echo length) were fixed in wave 3 with a REG test.
+- Not verified: live Q&A and live PVWatts (not exercised in the review); Netlify redeploy (human push).
+
+Red-team findings and disposition
+
+| Finding | Severity | Disposition |
+|---|---|---|
+| F-1 `deadline_banner` false for Tampa because FEOC blocks the rate, so the Dashboard was silent | Medium | Fixed (Elena) |
+| F-2 CS-12 "never removes" contradicts user-entered designs | Medium | Fixed (Grace) |
+| F-3 modelled text hard-codes NREL | Medium | Fixed (Claire, Ingrid) |
+| F-4 exec-summary survival claim lacks a nearby caveat | Medium | Fixed (Claire) |
+| F-5 NPV note omits contingency | Medium | Fixed (Claire); NPV at the proposed price goes to the backlog |
+| F-6 emissions caption and "two methods" | Low | Fixed (Oscar, Claire) |
+| F-7 outdoor fire note | Low | Fixed (Claire) |
+| F-8 "at least" test compares to a constant, not the actual cap (latent) | Low | Backlog |
+| F-9 CS-14 default wording | Low | Fixed (Grace); the UI input for a NFPA 110 Class is backlog |
+| F-10 Economics savings claim lacks the upper-bound note | Low | Fixed (Claire) |
+| F-11a isolation $0 line | Low | Fixed ("included in controls", Oscar) |
+| F-11b "real" in the site name | Low | Backlog |
+| Pre-existing, out of scope: year-25 BESS replacement with salvage; exports credited at the retail energy rate; 2018 load weather vs a synthetic TMY PV profile | Info | Unchanged |
+
+**Conflict log:** conflict → positions → resolution → precedence tier
+
+1. Item 13, new `modelled` tier vs relabelling `synthetic` → a new tier lets an upload be labelled truthfully, and nothing numeric reads the tier, so results are identical and the goldens move only for label strings → tier 2 (honest engineering inputs and labels), then tier 5 (usability).
+2. Item 1, copy keyed on the engine flag vs the caveat keyed on dates → both derive from `solarDeadlineText` (dates). Then the flag itself was corrected (F-1) so the Dashboard agrees → tier 3 (tax accuracy).
+3. CS-12 "never removes" (Grace) vs user-entered designs without the generator (Ruth F-2) → wording limited to the sizing search; a user design without it is simulated but flagged → tier 1 (life safety).
+4. Item 3, outdoor fire fraction ignored by finance (found by Sam: `normalizeAssumptions` dropped the key) → pass-through added, optional field, so older inputs still validate → tier 2.
+5. Item 9, "modelled (public NREL data)" label vs uploads from other sources (Ruth F-3) → NREL wording only when the source label matches (my decision) → tier 2.
+6. Item 6 wording "N-1" vs the no-digit-literals test → "single-failure check" → tier 5, with the test left intact.
+7. NPV at the cost basis vs at the proposed price (Ruth F-5) → NPV stays at the cost basis, the note says so, and NPV at the price is a backlog product decision → tier 3.
+8. Golden pins changed by intended fixes → engineers reported, Hana verified the numeric diff and re-pinned → process resolution.
+9. Readability (fewer caveats) vs honesty: caveats were deduplicated, not removed. Each mandatory caveat still renders once → tier 3 over tier 5.
+
+**Human decisions needed:**
+
+- **Push to main.** Nobody deploys. The main session commits after this report; a human push to `main` triggers the Netlify redeploy. Then run the smoke checks on the live site.
+- **D-v2-1.** Accept the `modelled` tier (precedence tier 2), including the Tampa sample moving to `modelled` and 4 re-pinned goldens (label-only, per QA's numeric diff).
+- **D-v2-2.** NPV is computed at the engine cost basis, not at the proposed price. Decide whether the proposal should also show NPV at the price (product decision).
+- **D-v2-3.** The requirements.md:450 and docs/07 wording of the deadline banner is narrower than the F-1 behaviour (humans own `docs/`).
+- **Carried from v1:** H-1 (tax advisor review of domestic content and elective pay), H-2 (docs/07 "+10 pp"), H-3 (Bayview economics messaging), H-4 (contingency and markup caps), and spinning reserve acceptance (V2-15).
+
+**Left for the next version (v3):**
+
+1. Spinning reserve in islanded hours (V2-15) and the remaining `v1-build-report.md` backlog.
+2. v1 security findings F-1..F-9, notably medium F-1 (no privacy warning on the Ask page).
+3. NPV at the proposed price (D-v2-2).
+4. NFPA 110 Class input in the UI (F-9), so the tank check is reachable without editing inputs.
+5. F-8: compare the "at least" test to the actual simulation cap, not a constant.
+6. F-11b: "real" in the Tampa site name.
+7. Add the Playwright smoke test to CI (`devops-release-engineer`).
+8. Make `source_label` required or optional consistently (the null path is helper-only).
+9. Low QA note: the Assumptions line repeats the tier label.
+10. Live Q&A and live PVWatts verification. Pre-existing modelling items: year-25 replacement with salvage, export credit at the retail rate, 2018 load weather vs the synthetic TMY PV profile.
+
+**Agents consulted:**
+
+- `proposal-copywriter` (Claire): items 1, 4-10, 14; wave 3 F-3..F-7, F-10.
+- `proposal-export-engineer` (Oscar): items 7-12, 14; wave 3 F-6, F-1 rendering, F-11a.
+- `codes-standards-reviewer` (Grace): item 2; wave 3 F-2, F-9.
+- `data-schema-engineer` (Sam): items 3, 13 (schema and sample).
+- `load-resilience-analyst` (Amara): item 13 (`load.js`); wave 3 F-v2-1 and F-v2-2.
+- `frontend-engineer` (Jonah): items 11, 12, 13, 15.
+- `product-manager` (Nadia): REQ-V2-01..15, release notes.
+- `security-privacy-engineer` (Viktor): security review, REG tests, `security.md` §7a.
+- `red-numbers-auditor` (Ruth): numbers and claims review, F-1..F-11.
+- `tariff-incentive-analyst` (Elena): wave 3 F-1 engine flag.
+- `dispatch-optimization-engineer` (Ingrid): wave 3 `labels.load_source_label` and the 460,141-number diff.
+- `qa-test-engineer` (Hana): acceptance tests, numeric diff, 4 golden re-pins, smoke 40/40.
