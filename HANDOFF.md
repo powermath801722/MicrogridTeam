@@ -74,4 +74,6 @@ Release gate on `main`, checked on a clean `npm ci`:
 
 ## 5. Prompt for a new chat
 
-> Read `HANDOFF.md` and `CLAUDE.md` in powermath801722/MicrogridTeam (branch `main`). v1 is built and the release gate is green. Ask me whether v1 has been deployed to Netlify. If it has, ask for my v1 feedback and run the v1 → v2 round through `@agent-orchestrator` as `CLAUDE.md` describes. Don't deploy anything yourself.
+Start a new Claude Code session on claude.ai/code with **only** `powermath801722/MicrogridTeam` selected (not Experts21, so `orchestrator` resolves to Maya). Then paste:
+
+> Read `HANDOFF.md` and `CLAUDE.md` in powermath801722/MicrogridTeam (branch `main`). v1, v2, v2.1 and v3 are built, tested and pushed; the live site is https://experts21microgrid.netlify.app. Read `app/docs/v2-build-report.md` (sections v2.1 and v3) for what was done and what is left. Ask me what to work on next. Rules: one push to `main` per round so Netlify builds once; save usage (no extra agents, run QA checks with commands, short replies); never deploy yourself; agents and skills are generated from `scripts/team/spec.py`.
